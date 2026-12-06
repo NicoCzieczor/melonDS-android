@@ -9,6 +9,7 @@ add_library(nuzlocke_core STATIC
     core/damage_calc.cpp
     core/game_data.cpp
     core/games.cpp
+    core/hub_views.cpp
     core/locator.cpp
     core/log.cpp
     core/nds_rom.cpp

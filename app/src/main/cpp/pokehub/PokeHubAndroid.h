@@ -31,8 +31,8 @@ void onRomLoaded(int instanceId, melonDS::NDS& nds);
 // Steigt bei jedem neuen Live-Stand (billig, für Polling alle 250 ms – 1 s)
 uint64_t liveRevision(int instanceId);
 
-// Live-Stand als JSON (UTF-8). Vorläufig (6c) nur Zustand, Spiel, Trainer und Team; das volle Seiten-JSON kommt in 6d
-// aus dem Kern (core/hub_views).
+// Live-Stand als JSON (UTF-8): Seiten-JSON aus dem Kern (core/hub_views views::live, wie Hub.live am Desktop)
+// plus game: { code, key, name }.
 std::string liveJson(int instanceId);
 
 } // namespace pokehub

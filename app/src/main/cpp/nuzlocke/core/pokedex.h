@@ -18,6 +18,9 @@ struct BattleData;
 // Leere Suche = alle Pokémon. Ergebnis aufsteigend nach Nummer.
 std::vector<int> searchSpecies(const GameData& data, const std::string& query);
 
+// Kleinbuchstaben für Vergleiche: ASCII plus Ä Ö Ü É (UTF-8) – so wie die Suche oben
+std::string foldText(const std::string& s);
+
 // Vorentwicklung (0 = keine)
 int preEvolution(const GameData& data, int species);
 

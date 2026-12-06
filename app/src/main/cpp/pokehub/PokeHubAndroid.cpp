@@ -9,6 +9,7 @@
 
 #include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/games.h"
+#include "nuzlocke/core/hub_views.h"
 #include "nuzlocke/core/log.h"
 #include "nuzlocke/core/save_block.h"
 #include "nuzlocke/core/session.h"
@@ -134,42 +135,14 @@ std::string liveJson(int instanceId)
         state = l.status.state == nuzlocke::LiveState::Live ? "live"
               : l.status.state == nuzlocke::LiveState::Lost ? "lost" : "search";
 
-    nlohmann::json out = {
-        {"state", state},
-        {"game", {{"code", code}, {"key", game.key}, {"name", game.nameDe}}},
-    };
+    // Seiten-JSON aus dem Kern (core/hub_views, gleich wie am Desktop) + das geladene Spiel
+    std::unique_ptr<nuzlocke::SaveContents> contents;
     if (l.save && data && state != "none" && state != "other")
-    {
-        const nuzlocke::SaveContents c = nuzlocke::readSaveBlocks(*data, l.save->general.data(), l.save->storage.data());
-        const nuzlocke::TrainerInfo& t = c.trainer;
-        out["trainer"] = {
-            {"name", t.name}, {"tid", t.tid}, {"badges", t.badgeCount}, {"champion", t.gameClear},
-            {"playTime", std::to_string(t.playTime.hours) + ":" + (t.playTime.minutes < 10 ? "0" : "")
-                             + std::to_string(t.playTime.minutes)},
-        };
-        nlohmann::json party = nlohmann::json::array();
-        bool inBattle = false;
-        for (size_t i = 0; i < c.party.size(); i++)
-        {
-            const nuzlocke::Pokemon& m = c.party[i];
-            const bool fromBattle = i < l.save->partyFromBattle.size() && l.save->partyFromBattle[i];
-            inBattle = inBattle || fromBattle;
-            const bool known = m.species > 0 && m.species <= data->speciesCount();
-            party.push_back({
-                {"key", m.key()},
-                {"species", m.species},
-                {"name", m.egg ? std::string("Ei") : known ? data->species[m.species].de : "#" + std::to_string(m.species)},
-                {"nickname", m.nicknamed ? m.nickname : ""},
-                {"level", m.level},
-                {"hp", m.hp},
-                {"hpMax", m.stats[0]},
-                {"egg", m.egg},
-                {"battle", fromBattle},
-            });
-        }
-        out["party"] = std::move(party);
-        out["inBattle"] = inBattle;
-    }
+        contents = std::make_unique<nuzlocke::SaveContents>(
+            nuzlocke::readSaveBlocks(*data, l.save->general.data(), l.save->storage.data()));
+    nlohmann::json out = data ? nuzlocke::views::live(*data, state, l.save.get(), contents.get())
+                              : nlohmann::json{{"state", state}};
+    out["game"] = {{"code", code}, {"key", game.key}, {"name", game.nameDe}};
 
     // dump(-1, ' ', false, replace): kaputtes UTF-8 (sollte nie vorkommen) wird ersetzt statt eine Ausnahme zu werfen
     std::string json = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);

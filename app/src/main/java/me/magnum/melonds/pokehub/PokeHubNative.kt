@@ -36,7 +36,7 @@ object PokeHubNative {
     /** Steigt bei jedem neuen Live-Stand – billig, zum Pollen. */
     external fun liveRevision(): Long
 
-    /** Live-Stand als JSON: state (none|other|search|live|lost), game, trainer, party, inBattle. */
+    /** Live-Stand als JSON (core/hub_views views::live): state, trainer, party, daycare, boxNames …, dazu game. */
     fun liveJson(): String = String(liveJsonBytes(), Charsets.UTF_8)
 
     /**
@@ -67,10 +67,11 @@ object PokeHubNative {
         val party = live.optJSONArray("party") ?: return "Live-Zustand: $state"
         val mons = (0 until party.length()).joinToString(", ") { i ->
             val m = party.getJSONObject(i)
-            val nick = m.optString("nickname")
-            val name = if (nick.isNotEmpty()) "$nick (${m.optString("name")})" else m.optString("name")
-            val battle = if (m.optBoolean("battle")) " [Kampf]" else ""
-            "$name Lv ${m.optInt("level")} (${m.optInt("hp")}/${m.optInt("hpMax")})$battle"
+            val nick = m.optString("nick")
+            val species = m.optString("name")
+            val name = if (nick.isNotEmpty() && !nick.equals(species, ignoreCase = true)) "$nick ($species)" else species
+            val battle = if (m.optBoolean("fromBattle")) " [Kampf]" else ""
+            "$name Lv ${m.optInt("level")} (${m.optInt("hp")}/${m.optInt("maxHp")})$battle"
         }
         val trainer = live.optJSONObject("trainer")
         val who = trainer?.let { "${it.optString("name")}, ${it.optInt("badges")} Orden, ${it.optString("playTime")} – " } ?: ""

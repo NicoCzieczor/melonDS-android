@@ -46,6 +46,11 @@ std::string level(int lv) { return "Lv. " + std::to_string(lv); }
 
 } // namespace
 
+std::string foldText(const std::string& s)
+{
+    return fold(s);
+}
+
 std::vector<int> searchSpecies(const GameData& data, const std::string& query)
 {
     std::string q = query;
