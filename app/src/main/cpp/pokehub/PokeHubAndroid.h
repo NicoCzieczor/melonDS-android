@@ -32,7 +32,7 @@ void onRomLoaded(int instanceId, melonDS::NDS& nds);
 uint64_t liveRevision(int instanceId);
 
 // Live-Stand als JSON (UTF-8): Seiten-JSON aus dem Kern (core/hub_views views::live, wie Hub.live am Desktop)
-// plus game: { code, key, name }.
+// plus game: { code, key, name } (geladene ROM) und data: { gameName, label } (Daten der Seiten).
 std::string liveJson(int instanceId);
 
 } // namespace pokehub

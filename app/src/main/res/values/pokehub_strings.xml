@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PokéHub Emu: eigene Texte (eigene Datei, damit die strings.xml von melonDS unverändert bleibt) -->
+<resources>
+    <string name="input_pokehub" translatable="false">PokéHub</string>
+</resources>

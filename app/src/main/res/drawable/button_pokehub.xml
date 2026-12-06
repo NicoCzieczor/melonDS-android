@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PokéHub Emu: Bildschirmknopf „PokéHub“ im Stil der melonDS-Knöpfe (graues Quadrat, weißes Symbol, 72 × 72 wie die PNGs).
+     Symbol: schlichter Pokéball – untere Hälfte gefüllt (die weiße wie beim echten Ball), obere als Umriss,
+     Knopf in der Mitte. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path
+        android:fillColor="#808080"
+        android:pathData="M4,0 H68 A4,4 0 0 1 72,4 V68 A4,4 0 0 1 68,72 H4 A4,4 0 0 1 0,68 V4 A4,4 0 0 1 4,0 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:pathData="M16,34.5 A20,20 0 0 1 56,34.5" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14,37.5 A22,22 0 0 0 58,37.5 Z" />
+    <path
+        android:fillColor="#808080"
+        android:pathData="M26,36 A10,10 0 1 0 46,36 A10,10 0 1 0 26,36 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,36 A6,6 0 1 0 42,36 A6,6 0 1 0 30,36 Z" />
+</vector>

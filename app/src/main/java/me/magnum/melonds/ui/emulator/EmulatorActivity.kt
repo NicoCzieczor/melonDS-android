@@ -56,6 +56,7 @@ import me.magnum.melonds.databinding.ActivityEmulatorBinding
 import me.magnum.melonds.domain.model.ConsoleType
 import me.magnum.melonds.domain.model.ControllerConfiguration
 import me.magnum.melonds.domain.model.FpsCounterPosition
+import me.magnum.melonds.domain.model.Input
 import me.magnum.melonds.domain.model.Rect
 import me.magnum.melonds.domain.model.SaveStateSlot
 import me.magnum.melonds.domain.model.layout.Insets
@@ -73,7 +74,8 @@ import me.magnum.melonds.impl.layout.SecondaryDisplaySelector
 import me.magnum.melonds.impl.system.AppForegroundStateObserver
 import me.magnum.melonds.parcelables.RomInfoParcelable
 import me.magnum.melonds.parcelables.RomParcelable
-import me.magnum.melonds.pokehub.PokeHubNative
+import me.magnum.melonds.pokehub.ui.PokeHubController
+import me.magnum.melonds.pokehub.ui.PokeHubOverlay
 import me.magnum.melonds.ui.cheats.CheatsActivity
 import me.magnum.melonds.ui.common.rom.EmulatorLaunchValidatorDelegate
 import me.magnum.melonds.ui.emulator.component.EmulatorOverlayTracker
@@ -244,6 +246,16 @@ class EmulatorActivity : AppCompatActivity() {
         override fun onRewind() {
             viewModel.onOpenRewind()
         }
+
+        // PokéHub: Knopf in der Tastenleiste oder Controller-Taste öffnet/schließt die PokéHub-Seiten
+        override fun onPokeHubPressed() {
+            pokeHub.onButtonPressed()
+        }
+
+        override fun onKeyReleased(key: Input) {
+            if (key == Input.POKEHUB)
+                pokeHub.onButtonReleased()
+        }
     }
     private val settingsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         viewModel.onSettingsChanged()
@@ -271,6 +283,8 @@ class EmulatorActivity : AppCompatActivity() {
     private val rewindWindowState = mutableStateOf<RewindWindowState>(RewindWindowState.Hidden)
     private val showAchievementList = mutableStateOf(false)
     private val showPendingSubmissionsDialog = mutableStateOf(false)
+    // PokéHub: Seiten als Vollbild über dem Spiel (Spiel läuft weiter, nicht in activeOverlays)
+    private val pokeHub = PokeHubController()
 
     private val activeOverlays = EmulatorOverlayTracker(
         onOverlaysCleared = {
@@ -320,8 +334,6 @@ class EmulatorActivity : AppCompatActivity() {
         })
         emulatorRumbleManager = EmulatorRumbleManager(this, lifecycleScope, connectedControllerManager)
         emulatorMotionManager = EmulatorMotionManager(this, lifecycleScope, connectedControllerManager)
-        // PokéHub (6c): Team-Änderungen nach logcat – Probe C++ → JNI → Kotlin, kommt in 6e/6g weg
-        PokeHubNative.logTeamChanges(lifecycleScope)
         frameRenderCoordinator = FrameRenderCoordinator()
         choreographerFrameRenderer = ChoreographerFrameRendererFactory.createFrameRenderer(frameRenderCoordinator)
         melonTouchHandler = MelonTouchHandler()
@@ -397,6 +409,8 @@ class EmulatorActivity : AppCompatActivity() {
                         }
                     )
                 }
+
+                PokeHubOverlay(pokeHub)   // PokéHub
             }
         }
 

@@ -1,0 +1,200 @@
+package me.magnum.melonds.pokehub.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import me.magnum.melonds.R
+import me.magnum.melonds.pokehub.PokeHubNative
+
+/**
+ * PokéHub Emu: die PokéHub-Seiten als Vollbild über dem Spiel (Nico, 07.12.2026). Das Spiel läuft darunter weiter:
+ * Die Seite wird bewusst NICHT in EmulatorActivity.activeOverlays eingetragen – sonst würde nichts pausiert, aber
+ * Controller-Eingaben gingen nicht mehr ans Spiel. Zurück-Geste: eine Seite zurück, auf der Startseite zum Spiel.
+ */
+@Composable
+fun PokeHubOverlay(controller: PokeHubController) {
+    AnimatedVisibility(
+        visible = controller.isOpen,
+        enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 16 },
+        exit = fadeOut(tween(120)),
+    ) {
+        PokeHubTheme {
+            BackHandler(enabled = controller.isOpen) { controller.back() }
+            LivePolling(controller)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(HubColors.bg)
+                    // Jede Berührung landet hier und nie bei den Bildschirmtasten darunter: Die ComposeView reicht eine
+                    // Berührung nur weiter, wenn kein pointerInput sie bekommen hat.
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent()
+                        }
+                    }
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    val page = controller.stack.last()
+                    HubTopBar(
+                        title = page.title,
+                        canGoBack = controller.stack.size > 1,
+                        onBack = controller::back,
+                        onClose = controller::close,
+                    )
+                    AnimatedContent(
+                        targetState = controller.stack.size to page,
+                        transitionSpec = {
+                            // vorwärts: neue Seite kommt von rechts, zurück: von links
+                            val forward = targetState.first >= initialState.first
+                            (slideInHorizontally(tween(200)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(200)))
+                                .togetherWith(slideOutHorizontally(tween(200)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(150)))
+                        },
+                        label = "PokeHubPage",
+                    ) { (_, shown) ->
+                        // Seiten sind fürs Hochformat gebaut: im Querformat/Tablet höchstens handybreit, mittig
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Box(modifier = Modifier.widthIn(max = 600.dp)) {
+                                when (shown) {
+                                    HubPage.HOME -> HomePage(controller.live, onOpen = controller::open)
+                                    else -> PlaceholderPage(shown)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Fragt alle 250 ms die Revision des Live-Stands ab (billig) und holt das JSON nur bei einem neuen Stand – wie Desktop. */
+@Composable
+private fun LivePolling(controller: PokeHubController) {
+    LaunchedEffect(Unit) {
+        var seen = Long.MIN_VALUE   // beim Öffnen immer einmal lesen
+        while (isActive) {
+            val revision = PokeHubNative.liveRevision()
+            if (revision != seen) {
+                seen = revision
+                val parsed = withContext(Dispatchers.Default) {
+                    runCatching { Json.parseToJsonElement(PokeHubNative.liveJson()).jsonObject }.getOrNull()
+                }
+                if (parsed != null)
+                    controller.live = parsed
+            }
+            delay(250)
+        }
+    }
+}
+
+/** Kopfzeile: Zurück (nur auf Unterseiten), Titel, ✕ = zurück zum Spiel. Startseite: verschmilzt mit dem Hintergrund. */
+@Composable
+private fun HubTopBar(title: String, canGoBack: Boolean, onBack: () -> Unit, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(HubDims.toolbarHeight)
+            .background(if (canGoBack) HubColors.window else HubColors.bg)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canGoBack) {
+            IconButton(onClick = onBack) {
+                Icon(painterResource(R.drawable.pokehub_ic_back), contentDescription = "Zurück", tint = Color.Unspecified)
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(
+            text = title,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = HubColors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onClose) {
+            Icon(painterResource(R.drawable.pokehub_ic_close), contentDescription = "Zurück zum Spiel", tint = HubColors.muted)
+        }
+    }
+}
+
+/** Platzhalter für Seiten, die erst in 6f/6g kommen. Mit Textfeld: prüft, dass Tippen das Spiel nicht stört. */
+@Composable
+private fun PlaceholderPage(page: HubPage) {
+    var text by remember { mutableStateOf("") }
+    Box(modifier = Modifier.fillMaxSize().padding(horizontal = HubDims.pad * 2), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(HubDims.gap)) {
+            IconCircle(icon = page.icon, size = 72.dp, iconSize = 36.dp, base = HubColors.bg)
+            Text(text = page.title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = HubColors.text)
+            Text(
+                text = "Diese Seite kommt in Schritt ${page.step}.",
+                fontSize = 14.sp,
+                color = HubColors.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Tipp-Test: hier schreiben") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = HubDims.gap),
+            )
+            Spacer(Modifier.size(1.dp))
+        }
+    }
+}

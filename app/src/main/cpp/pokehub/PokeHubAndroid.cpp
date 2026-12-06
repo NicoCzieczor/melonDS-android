@@ -143,6 +143,8 @@ std::string liveJson(int instanceId)
     nlohmann::json out = data ? nuzlocke::views::live(*data, state, l.save.get(), contents.get())
                               : nlohmann::json{{"state", state}};
     out["game"] = {{"code", code}, {"key", game.key}, {"name", game.nameDe}};
+    // Welche Daten die Seiten zeigen (Kopf der Startseite „Platin · Originaldaten“). ROM-Daten kommen in 6g.
+    out["data"] = {{"gameName", data ? data->gameName : std::string()}, {"label", "Originaldaten"}};
 
     // dump(-1, ' ', false, replace): kaputtes UTF-8 (sollte nie vorkommen) wird ersetzt statt eine Ausnahme zu werfen
     std::string json = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
