@@ -20,3 +20,6 @@ fixtures/
 local/
 *.jks
 *.keystore
+# VS-Code-Java-Erweiterung legt in reinen Kotlin-Modulen bin/ an (Kopien der Quellen)
+/common/bin/
+/rcheevos-api/bin/
