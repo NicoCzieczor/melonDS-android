@@ -1,0 +1,38 @@
+// PokéHub Emu – Teil des melonDS-Android-Forks, GPL-3.0
+//
+// Andockstelle zwischen melonDS Android und nuzlocke-core (Kopie in cpp/nuzlocke, siehe KOPIE-NICHT-BEARBEITEN.txt).
+// Gegenstück zu src/nuzlocke/desktop/PokeHub.cpp im Desktop-Fork.
+//
+// Threads:
+//  - onFrame() kommt aus dem Emu-Thread direkt nach RunFrame() → nur Session::onFrame (kopiert alle 15 Frames den RAM).
+//  - onRomLoaded() kommt aus dem Thread, der die ROM lädt (JNI-Aufruf aus Kotlin).
+//  - setup()/liveRevision()/liveJson() kommen aus Kotlin (PokeHubNative), beliebiger Thread.
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace melonDS { class NDS; }
+
+namespace pokehub {
+
+// Einmal beim App-Start: Spieldaten (pt-original.json als Bytes) und filesDir der App
+// (Log → <filesDir>/pokehub.log, Runs → <filesDir>/runs).
+void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir);
+
+// Emu-Thread, direkt nach nds.RunFrame()
+void onFrame(int instanceId, melonDS::NDS& nds);
+
+// Nach dem Laden einer ROM: Spielcode aus dem Header merken und ins Log schreiben
+void onRomLoaded(int instanceId, melonDS::NDS& nds);
+
+// Steigt bei jedem neuen Live-Stand (billig, für Polling alle 250 ms – 1 s)
+uint64_t liveRevision(int instanceId);
+
+// Live-Stand als JSON (UTF-8). Vorläufig (6c) nur Zustand, Spiel, Trainer und Team; das volle Seiten-JSON kommt in 6d
+// aus dem Kern (core/hub_views).
+std::string liveJson(int instanceId);
+
+} // namespace pokehub

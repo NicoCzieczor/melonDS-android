@@ -22,6 +22,8 @@ add_subdirectory(${ANDROID-CPP}/enet ./enet)
 target_include_directories(enet INTERFACE ${ANDROID-CPP}/enet/include)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/${CORE-LIB}/cmake")
 add_subdirectory(${CORE-LIB}/src/net ./net-utils)
+# PokéHub: nuzlocke-core (Kopie aus dem Desktop-Fork, siehe cpp/nuzlocke/KOPIE-NICHT-BEARBEITEN.txt)
+add_subdirectory(${ANDROID-CPP}/nuzlocke ./nuzlocke)
 
 add_library(
         melonDS-android-frontend
@@ -62,6 +64,9 @@ add_library(
         ${ANDROID-CPP}/renderer/FrameQueue.cpp
         ${ANDROID-CPP}/renderer/ScreenshotRenderer.cpp
         ${ANDROID-CPP}/retroachievements/RetroAchievementsManager.cpp
+        # PokéHub
+        ${ANDROID-CPP}/pokehub/PokeHubAndroid.cpp
+        ${ANDROID-CPP}/pokehub/PokeHubJNI.cpp
 )
 
 target_include_directories(melonDS-android-frontend PUBLIC
@@ -71,4 +76,4 @@ target_include_directories(melonDS-android-frontend PUBLIC
         ${FAAD2}/include
         ${RCHEEVOS}/include
 )
-target_link_libraries(melonDS-android-frontend android core net-utils oboe faad enet rcheevos EGL GLESv3)
+target_link_libraries(melonDS-android-frontend android core net-utils oboe faad enet rcheevos EGL GLESv3 log nuzlocke_core)

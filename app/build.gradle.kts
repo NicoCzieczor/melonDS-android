@@ -95,6 +95,8 @@ android {
     sourceSets {
         // Adds exported schema location as test app assets.
         getByName("androidTest").assets.directories += "$projectDir/schemas"
+        // PokéHub: Spieldaten (pt-original.json) aus der Kern-Kopie als Asset
+        getByName("main").assets.directories += "$projectDir/src/main/cpp/nuzlocke/data"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

@@ -1,0 +1,124 @@
+// PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
+//
+// Dauerhafter Zustand eines Runs: welche Pokémon es gibt, wie sie dazukamen (Fang mit Ort, Level, Ball, Datum …) und
+// ob sie leben, tot oder weg sind – dazu ein Protokoll aller Ereignisse. Aus den Ereignissen von tracker.h, aber mit
+// Gedächtnis: **tot bleibt tot** (auch nach dem Pokémon-Center), ein bekanntes Pokémon ist nie ein neuer Fang.
+//
+// Entscheidungen (Nico, 03.12.2026): K.O. = sofort tot, von Hand zurücknehmbar (revive). Regeln nur per Gentlemen's
+// Agreement → hier wird nur aufgezeichnet, nichts erzwungen.
+//
+// Run = Spiel + Trainer (Name, TID, SID). Der erste Stand eines Runs ist der Grundstand (keine Ereignisse). Gespeichert
+// als <Name>-<TID>-<SID>.json (Zustand + letzter Abzug) und …events.jsonl (eine Zeile pro Ereignis) im Run-Ordner.
+// Kein Qt, kein melonDS, keine Threads (Session ruft es im Hintergrund-Thread auf).
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "nuzlocke/core/tracker.h"
+
+namespace nuzlocke {
+
+class GameData;
+
+enum class MonOrigin { Baseline, Starter, Catch, Gift, Egg };
+enum class MonFate { Alive, Dead, Gone };
+const char* originName(MonOrigin o);   // "baseline", "starter", "catch", "gift", "egg"
+const char* fateName(MonFate f);       // "alive", "dead", "gone"
+
+struct RunMon
+{
+    std::string id;
+    int species = 0, firstSpecies = 0;
+    std::string nick;
+    int level = 0;
+    MonOrigin origin = MonOrigin::Baseline;
+    int met = 0, metLevel = 0, eggMet = 0, ball = 0;
+    Pk4Date metDate;
+    int64_t firstSeenMs = 0;            // Uhrzeit (ms seit 1970)
+    long long firstSeenPlayTime = 0;    // Spielzeit (s)
+    MonFate fate = MonFate::Alive;
+    int64_t deathMs = 0;
+    long long deathPlayTime = 0;
+    int deathLevel = 0, deathSpecies = 0;
+    long long missingSince = -1;        // Spielzeit, seit der es fehlt (-1 = da); erst nach GONE_AFTER gilt es als weg
+};
+
+// Ein Protokoll-Eintrag (auch eine Zeile in …events.jsonl)
+struct RunLogEntry
+{
+    int64_t ms = 0;                     // Uhrzeit
+    long long playTime = 0;             // Spielzeit (s)
+    std::string type;                   // start, catch, gift, egg, death, revive, hatch, evolve, level, badge, gone, rewind
+    std::string id;
+    int species = 0;
+    std::string nick;
+    int level = 0;
+    int from = 0;                       // evolve: alte Art; level: altes Level; start: Anzahl Pokémon; gone: 1 = war tot
+    int met = 0, metLevel = 0, ball = 0;   // Fang/Geschenk/Ei: Ort, Level, Ball; hatch: Ort
+    int bit = -1;                       // badge: Orden-Nr. im Spiel (0 Kohle … 7 Leucht, pret badges.txt)
+    int badges = 0;                     // Anzahl Orden zu dem Zeitpunkt
+};
+
+struct RunState
+{
+    std::string game, name;
+    int tid = 0, sid = 0;
+    int64_t createdMs = 0;
+    long long playTime = 0;
+    std::array<bool, 8> badges{};
+    std::map<std::string, RunMon> mons;
+    std::vector<RunLogEntry> log;
+    RunSnapshot last;                   // letzter verarbeiteter Abzug (auch über Neustarts: Fänge dazwischen werden erkannt)
+    bool haveLast = false;
+
+    std::string fileStem() const;       // „Nico-13706-52857“ (nur A–Z, a–z, 0–9, -, _)
+    int countFate(MonFate f) const;
+};
+
+class RunTracker
+{
+public:
+    // Ordner für die Run-Dateien; leer = nichts speichern (Tests). Muss vor dem ersten update gesetzt sein.
+    void setStorageDir(const std::string& dir) { storage = dir; }
+
+    // Neuer bestätigter Stand → neue Protokoll-Einträge. Anderer Trainer → dessen Run laden (oder neu anlegen).
+    std::vector<RunLogEntry> update(const RunSnapshot& snap, int64_t nowMs);
+    // Spielzeit läuft, ohne dass sich etwas geändert hat (fehlende Pokémon gelten nach GONE_AFTER als weg)
+    std::vector<RunLogEntry> tick(long long playTime, int64_t nowMs);
+    // Tod von Hand zurücknehmen → Eintrag „revive“. false = unbekannt oder nicht tot.
+    bool revive(const std::string& id, int64_t nowMs);
+
+    const RunState* state() const { return have ? &run : nullptr; }
+    bool dirty() const { return changed; }
+    // Run-Datei schreiben und neue Protokoll-Zeilen anhängen (nur wenn geändert). false = Schreibfehler.
+    bool flush();
+
+    static constexpr long long GONE_AFTER = 30;   // Sekunden Spielzeit (Pokémon am Cursor im PC fehlt nur kurz)
+
+private:
+    void openRun(const RunSnapshot& snap, int64_t nowMs, std::vector<RunLogEntry>& out);
+    void checkGone(long long playTime, int64_t nowMs, std::vector<RunLogEntry>& out);
+    RunLogEntry entry(const std::string& type, const MonSnap& m, int64_t nowMs) const;
+    void add(std::vector<RunLogEntry>& out, RunLogEntry e);
+
+    std::string storage;
+    RunState run;
+    bool have = false;
+    bool changed = false;
+    size_t logWritten = 0;              // so viele Einträge stehen schon in …events.jsonl
+    int badgeCount = 0;                 // Orden beim gerade verarbeiteten Stand (für RunLogEntry::badges)
+};
+
+// Lesbare Zeile fürs Log („Gefangen: Staralili (Lv 3) auf Route 201 im Pokéball“)
+std::string describeEntry(const RunLogEntry& e, const GameData& data);
+
+// Run-Zustand als JSON (Datei) und zurück
+std::string runToJson(const RunState& r);
+bool runFromJson(const std::string& text, RunState& out, std::string* error = nullptr);
+
+} // namespace nuzlocke

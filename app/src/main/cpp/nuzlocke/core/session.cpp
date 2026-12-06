@@ -1,0 +1,232 @@
+// PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
+
+#include "nuzlocke/core/session.h"
+#include "nuzlocke/core/log.h"
+#include "nuzlocke/core/save_block.h"
+#include "nuzlocke/core/tracker.h"
+
+#include <chrono>
+#include <fstream>
+#include <string>
+
+namespace nuzlocke {
+
+Session::~Session()
+{
+    {
+        std::lock_guard<std::mutex> lock(workMutex);
+        stopWorker = true;
+    }
+    workCv.notify_one();
+    if (worker.joinable())
+        worker.join();   // wartet, bis der Worker seinen Lesevorgang beendet hat (wenige ms)
+    tracker.flush();     // Worker steht → letzten Stand des Runs sichern
+}
+
+void Session::onFrame(const uint8_t* ram, uint32_t mask)
+{
+    const uint64_t n = frames.fetch_add(1, std::memory_order_relaxed);
+    const size_t size = size_t(mask) + 1;
+    if (n == 0)
+        Log::write("Modul aktiv – Main-RAM " + std::to_string(size / 1024) + " KB");
+
+    // Normalfall: niemand will eine Kopie → nur ein atomarer Lesezugriff pro Frame.
+    if (copyRequested.load(std::memory_order_acquire))
+    {
+        std::lock_guard<std::mutex> lock(copyMutex);
+        if (copyRequested.exchange(false))
+        {
+            // 4 MB kopieren dauert deutlich unter einer Millisekunde – das Spiel merkt davon nichts.
+            copyPromise.set_value(std::vector<uint8_t>(ram, ram + size));
+        }
+    }
+
+    // Live-Spielstand: alle READ_EVERY Frames eine Kopie für den Worker – nur, wenn er mit der letzten fertig ist
+    if (n % READ_EVERY == READ_EVERY - 1 && !workPending.load(std::memory_order_acquire))
+    {
+        if (!worker.joinable())
+            worker = std::thread(&Session::workerLoop, this);
+        ramCopy.assign(ram, ram + size);   // gleiche Größe → kein neuer Speicher, nur kopieren
+        ramFrame = n;
+        {
+            // Unter dem Mutex setzen, damit der Worker das Aufwecken nicht verpasst
+            std::lock_guard<std::mutex> lock(workMutex);
+            workPending.store(true, std::memory_order_release);
+        }
+        workCv.notify_one();
+    }
+}
+
+void Session::workerLoop()
+{
+    for (;;)
+    {
+        {
+            std::unique_lock<std::mutex> lock(workMutex);
+            workCv.wait(lock, [this] { return stopWorker || workPending.load(std::memory_order_acquire); });
+            if (stopWorker)
+                return;
+        }
+
+        // Story-Marker mitbeobachten (Sieg sofort sehen, nicht erst bei der nächsten anderen Änderung)
+        {
+            std::shared_ptr<const GameData> data;
+            {
+                std::lock_guard<std::mutex> lock(liveMutex);
+                data = gameData;
+            }
+            if (data != watchedData)
+            {
+                watchedData = data;
+                locator.watchGeneralBytes(data ? storyMarkerBytes(*data) : std::vector<size_t>{});
+            }
+        }
+        const bool fresh = locator.update(ramCopy.data(), ramCopy.size(), ramFrame);
+        std::string dumpDir;
+        {
+            std::lock_guard<std::mutex> lock(liveMutex);
+            const LocatorStatus& s = locator.status();
+            const bool statusChanged = s.state != liveNow.status.state || s.address != liveNow.status.address;
+            liveNow.status = s;
+            liveNow.save = locator.save();
+            if (fresh || statusChanged)
+                liveRev.fetch_add(1, std::memory_order_release);
+            dumpDir = diagDir;
+        }
+
+        // Fehlersuche: hängt der Stand, die RAM-Kopie für die Auswertung ohne Emulator sichern (Datei schreiben ist
+        // hier im Worker erlaubt – nie im Emu-Thread)
+        const int stuck = locator.unstableReads();
+        if (!dumpDir.empty() && dumpsLeft > 0 && (stuck == 20 || stuck == 60))
+        {
+            dumpsLeft--;
+            const std::string path = dumpDir + "/auto-kein-stand-" + std::to_string(ramFrame) + ".bin";
+            std::ofstream f(path, std::ios::binary);
+            f.write(reinterpret_cast<const char*>(ramCopy.data()), std::streamsize(ramCopy.size()));
+            Log::write((f ? "Diagnose-Dump gespeichert: " : "Diagnose-Dump fehlgeschlagen: ") + path + " – "
+                       + locator.lastProblem());
+        }
+        workPending.store(false, std::memory_order_release);   // Puffer zurück an den Emu-Thread
+
+        // Run mitführen (arbeitet mit dem veröffentlichten Stand, nicht mit dem RAM-Puffer)
+        trackRun();
+    }
+}
+
+namespace {
+int64_t nowMs()
+{
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
+void Session::trackRun()
+{
+    std::shared_ptr<const GameData> data;
+    std::vector<std::string> revives;
+    {
+        std::lock_guard<std::mutex> lock(liveMutex);
+        data = gameData;
+        revives.swap(reviveQueue);
+        tracker.setStorageDir(runDir);
+    }
+    if (!data)
+        return;
+
+    const int64_t now = nowMs();
+    std::vector<RunLogEntry> entries;
+    const LocatorStatus& st = locator.status();
+    // Nur der echte Spielstand zählt (gewählte Kopie, Spielzeit läuft, Stand von genau dieser Kopie). Ladepuffer auf dem
+    // Titelbild stehen still, sind teils überschrieben und können ältere Boxen haben – daraus kam ein falscher
+    // Grundstand (Nicos Tests 03.12.2026: „Gefangen: Elevoltek“ direkt nach dem Laden, siehe Locator::runSave).
+    const std::shared_ptr<const LiveSave> save = locator.runSave();
+    if (save && save != trackedSave)
+    {
+        // Neuer bestätigter Stand (oder der erste, seit die Spielzeit läuft) → Abzug → Ereignisse (≈ 0,3 ms)
+        trackedSave = save;
+        entries = tracker.update(makeSnapshot(readSaveBlocks(*data, save->general.data(), save->storage.data())), now);
+    }
+    else if (save && st.playTime >= 0)
+        entries = tracker.tick(st.playTime, now);   // fehlende Pokémon gelten nach 30 s Spielzeit als weg
+
+    const RunState* run = tracker.state();
+    if (!run)
+        return;
+    const bool otherRun = run->fileStem() != publishedRun;
+    if (otherRun && (entries.empty() || entries.front().type != "start"))
+        Log::write("Run geladen: " + run->name + " (ID " + std::to_string(run->tid) + ") – "
+                   + std::to_string(run->mons.size()) + " Pokémon, " + std::to_string(run->countFate(MonFate::Dead)) + " tot");
+    for (const RunLogEntry& e : entries)
+        Log::write(describeEntry(e, *data));
+    bool revived = false;
+    for (const std::string& id : revives)
+        if (tracker.revive(id, now))
+        {
+            revived = true;
+            Log::write(describeEntry(run->log.back(), *data));
+        }
+
+    if (!entries.empty() || revived || otherRun)
+    {
+        publishedRun = run->fileStem();
+        auto copy = std::make_shared<const RunState>(*run);
+        std::lock_guard<std::mutex> lock(liveMutex);
+        runNow = std::move(copy);
+        runRev.fetch_add(1, std::memory_order_release);
+    }
+    // Speichern: sofort bei Ereignissen (ein Tod darf nicht verloren gehen), sonst höchstens alle 30 s
+    if (tracker.dirty() && (!entries.empty() || revived || now - lastFlushMs >= 30000))
+    {
+        if (!tracker.flush())
+            Log::write("Run konnte nicht gespeichert werden (Ordner: " + runDir + ")");
+        lastFlushMs = now;
+    }
+}
+
+void Session::setGameData(std::shared_ptr<const GameData> data)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    gameData = std::move(data);
+}
+
+void Session::setRunDir(const std::string& dir)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    runDir = dir;
+}
+
+std::shared_ptr<const RunState> Session::run() const
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    return runNow;
+}
+
+void Session::reviveMon(const std::string& id)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    reviveQueue.push_back(id);
+}
+
+Session::Live Session::live() const
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    return liveNow;
+}
+
+void Session::setDiagnosticsDir(const std::string& dir)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    diagDir = dir;
+}
+
+std::future<std::vector<uint8_t>> Session::requestRamCopy()
+{
+    std::lock_guard<std::mutex> lock(copyMutex);
+    copyPromise = std::promise<std::vector<uint8_t>>();
+    std::future<std::vector<uint8_t>> result = copyPromise.get_future();
+    copyRequested.store(true, std::memory_order_release);
+    return result;
+}
+
+} // namespace nuzlocke

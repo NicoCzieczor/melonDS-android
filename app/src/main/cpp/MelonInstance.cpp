@@ -18,6 +18,7 @@
 #include "net/Net_Slirp.h"
 #include "Platform.h"
 #include "SDCardArgsBuilder.h"
+#include "pokehub/PokeHubAndroid.h" // PokéHub
 
 using namespace std;
 using namespace melonDS;
@@ -151,6 +152,7 @@ bool MelonInstance::loadRom(std::string romPath, std::string sramPath)
 
     nds->SetNDSCart(std::move(cart));
     ndsSave = std::make_unique<SaveManager>(sramPath);
+    pokehub::onRomLoaded(instanceId, *nds); // PokéHub: Spielcode merken
 
     return true;
 }
@@ -357,6 +359,7 @@ u32 MelonInstance::runFrame()
     }
 
     u32 nLines = nds->RunFrame();
+    pokehub::onFrame(instanceId, *nds); // PokéHub: RAM steht still → alle 15 Frames kopieren (< 1 ms)
     retroAchievementsManager->FrameUpdate();
 
     if (!isRendererAccelerated)

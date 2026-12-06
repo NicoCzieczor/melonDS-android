@@ -1,0 +1,8 @@
+Kopie von src/nuzlocke aus dem Desktop-Fork NicoCzieczor/melonDS (nuzlocke-core, GPL-3.0).
+Stand: d1068cc8 vom 2026-12-06
+
+NICHT hier bearbeiten. Änderungen im Desktop-Fork machen und dort
+    scripts/sync-core-android.sh
+ausführen – das ersetzt diesen Ordner komplett.
+
+data/pt-original.json wird von app/build.gradle.kts als Asset in die App gepackt.

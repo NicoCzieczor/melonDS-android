@@ -73,6 +73,7 @@ import me.magnum.melonds.impl.layout.SecondaryDisplaySelector
 import me.magnum.melonds.impl.system.AppForegroundStateObserver
 import me.magnum.melonds.parcelables.RomInfoParcelable
 import me.magnum.melonds.parcelables.RomParcelable
+import me.magnum.melonds.pokehub.PokeHubNative
 import me.magnum.melonds.ui.cheats.CheatsActivity
 import me.magnum.melonds.ui.common.rom.EmulatorLaunchValidatorDelegate
 import me.magnum.melonds.ui.emulator.component.EmulatorOverlayTracker
@@ -319,6 +320,8 @@ class EmulatorActivity : AppCompatActivity() {
         })
         emulatorRumbleManager = EmulatorRumbleManager(this, lifecycleScope, connectedControllerManager)
         emulatorMotionManager = EmulatorMotionManager(this, lifecycleScope, connectedControllerManager)
+        // PokéHub (6c): Team-Änderungen nach logcat – Probe C++ → JNI → Kotlin, kommt in 6e/6g weg
+        PokeHubNative.logTeamChanges(lifecycleScope)
         frameRenderCoordinator = FrameRenderCoordinator()
         choreographerFrameRenderer = ChoreographerFrameRendererFactory.createFrameRenderer(frameRenderCoordinator)
         melonTouchHandler = MelonTouchHandler()

@@ -15,6 +15,7 @@ import me.magnum.melonds.common.UriFileHandler
 import me.magnum.melonds.common.uridelegates.UriHandler
 import me.magnum.melonds.domain.repositories.SettingsRepository
 import me.magnum.melonds.migrations.Migrator
+import me.magnum.melonds.pokehub.PokeHubNative
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -38,6 +39,7 @@ class MelonDSApplication : Application(), Configuration.Provider {
         applyTheme()
         performMigrations()
         MelonDSAndroidInterface.setup(UriFileHandler(this, uriHandler))
+        PokeHubNative.start(this) // PokéHub: Spieldaten + filesDir an den Kern (im Hintergrund)
     }
 
     private fun createNotificationChannels() {

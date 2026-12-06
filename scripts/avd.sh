@@ -3,7 +3,7 @@
 #   scripts/avd.sh shot <datei.png>      Bildschirmfoto
 #   scripts/avd.sh tap <x> <y>           Tippen (Pixel des Geräts, siehe Foto)
 #   scripts/avd.sh log                   PokéHub-Log live (logcat, Tag PokeHub)
-#   scripts/avd.sh install [apk]         Debug-APK installieren (Standard: gitHubProd/debug)
+#   scripts/avd.sh install [apk]         Debug-APK installieren (Standard: neueste gitHubProd-Debug-APK)
 #   scripts/avd.sh adb <argumente…>      beliebiger adb-Befehl
 set -e
 cd "$(dirname "$0")/.."
@@ -21,7 +21,13 @@ case "$cmd" in
     shot)    "$ADB" exec-out screencap -p > "${1:?Datei fehlt}" ;;
     tap)     "$ADB" shell input tap "${1:?x fehlt}" "${2:?y fehlt}" ;;
     log)     "$ADB" logcat -s PokeHub:V ;;
-    install) "$ADB" install -r "${1:-app/build/outputs/apk/gitHubProd/debug/app-gitHub-prod-debug.apk}" ;;
+    install)
+        # Standard: die neueste Debug-APK. Ein Probe-Build nur für x86_64 (-Pandroid.injected.build.abi=x86_64) legt sie
+        # unter intermediates ab und markiert sie als „test-only“ → adb braucht dafür -t (schadet sonst nicht).
+        APK="${1:-$(ls -t app/build/outputs/apk/gitHubProd/debug/app-gitHub-prod-debug.apk \
+                        app/build/intermediates/apk/gitHubProd/debug/app-gitHub-prod-debug.apk 2>/dev/null | head -1)}"
+        echo "Installiere $APK"
+        "$ADB" install -r -t "$APK" ;;
     adb)     "$ADB" "$@" ;;
     *)       sed -n '2,8p' "$0"; exit 1 ;;
 esac
