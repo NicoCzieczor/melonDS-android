@@ -1,27 +1,30 @@
-# This is a basic workflow to help you get started with Actions
+# PokéHub Emu: baut bei jedem Push auf master die signierte APK (Flavor gitHubProd, eine feste App-ID)
+# und legt sie ins Release "pokehub-latest" (Vorabversion) und als Artifact ab.
+# Braucht die Secrets MELONDS_KEYSTORE (Keystore als Base64) und MELONDS_KEYSTORE_PASSWORD (Store + Key), Alias "melonds".
 
-name: melonDS Android Nightly Build
+name: PokéHub Emu APK
 
-# Controls when the action will run.
 on:
-  # Triggers the workflow on push to any branch
   push:
-    branches: [ '**' ]
+    branches: [ master ]
 
-  # Allows you to run this workflow manually from the Actions tab
+  # Von Hand starten (Tab "Actions")
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+# Tag und Release schreiben
+permissions:
+  contents: write
+
+# Neuer Push bricht einen laufenden Build ab
+concurrency:
+  group: pokehub-apk
+  cancel-in-progress: true
+
 jobs:
-  # This workflow contains a single job called "build"
   build:
-    # The type of runner that the job will run on
     runs-on: ubuntu-latest
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -35,12 +38,15 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Build melonDS Android
+      - name: Build PokéHub Emu
         env:
           MELONDS_KEYSTORE: ${{ secrets.MELONDS_KEYSTORE }}
           MELONDS_KEYSTORE_PASSWORD: ${{ secrets.MELONDS_KEYSTORE_PASSWORD }}
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
+          if [ -z "$MELONDS_KEYSTORE" ] || [ -z "$MELONDS_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets MELONDS_KEYSTORE / MELONDS_KEYSTORE_PASSWORD fehlen (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
           COMMIT=$(git rev-parse --short HEAD)
           git config user.name "${GITHUB_ACTOR}"
           git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
@@ -51,25 +57,25 @@ jobs:
           echo "MELONDS_KEY_ALIAS=melonds" >> local.properties
           echo "MELONDS_KEY_PASSWORD=$MELONDS_KEYSTORE_PASSWORD" >> local.properties
           chmod +x ./gradlew
-          ./gradlew :app:assembleGitHubNightlyRelease
-          git tag -m "Nightly Release" -f -a nightly-release
-          git push -f origin refs/tags/nightly-release
+          ./gradlew :app:assembleGitHubProdRelease
+          cp app/build/outputs/apk/gitHubProd/release/app-gitHub-prod-release.apk PokeHubEmu.apk
+          git tag -m "PokéHub Emu - aktueller Stand" -f -a pokehub-latest
+          git push -f origin refs/tags/pokehub-latest
 
-      - name: Update GitHub Nightly Release
-        id: update_release
+      - name: Release aktualisieren
         uses: ncipollo/release-action@v1
         with:
           allowUpdates: true
           prerelease: true
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag: nightly-release
-          name: 'Nightly Build'
-          body: 'The currently Nightly Build. Whenever new changes are pushed, you can find the latest build here. You can keep this installation alongside your main one.'
-          artifacts: app/build/outputs/apk/gitHubNightly/release/app-gitHub-nightly-release.apk
+          tag: pokehub-latest
+          name: 'PokéHub Emu - aktueller Stand'
+          body: 'Neueste Version von PokéHub Emu (wird bei jeder Änderung neu gebaut). PokeHubEmu.apk herunterladen und öffnen. Updates einfach drüber installieren - Spielstände und Einstellungen bleiben.'
+          artifacts: PokeHubEmu.apk
           artifactContentType: application/vnd.android.package-archive
 
-      - name: Upload Artifact
+      - name: APK als Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: melonDS-android
-          path: app/build/outputs/apk/gitHubNightly/release/app-gitHub-nightly-release.apk
+          name: PokeHubEmu
+          path: PokeHubEmu.apk
