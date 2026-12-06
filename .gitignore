@@ -8,3 +8,15 @@
 /captures
 .externalNativeBuild
 .kotlin
+# PokéHub Emu: nichts Urheberrechtliches, keine Geheimnisse (siehe CLAUDE.md, Abschnitt 1 und 5)
+*.nds
+*.sav
+*.dsv
+*.ml[1-8]
+*.mln
+bios*.bin
+firmware.bin
+fixtures/
+local/
+*.jks
+*.keystore

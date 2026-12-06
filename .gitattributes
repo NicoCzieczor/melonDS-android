@@ -1,0 +1,2 @@
+# PokéHub Emu: Shell-Skripte immer mit LF (sonst bricht bash unter Windows)
+*.sh text eol=lf
