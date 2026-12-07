@@ -13,7 +13,6 @@ import me.magnum.melonds.github.GitHubApi
 import me.magnum.melonds.github.PREF_KEY_GITHUB_CHECK_FOR_UPDATES
 import me.magnum.melonds.github.dtos.ReleaseDto
 import me.magnum.melonds.utils.PackageManagerCompat
-import me.magnum.melonds.utils.enumValueOfIgnoreCase
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.time.Instant
@@ -24,7 +23,9 @@ class GitHubProdUpdatesRepository(private val context: Context, private val api:
         private const val KEY_SKIP_VERSION = "github_updates_skip_version"
         private const val KEY_LAST_UPDATE_CHECK = "github_updates_last_check"
 
-        private const val UPDATE_CHECK_DELAY_HOURS = 22
+        // PokéHub: bei jedem App-Start prüfen (Upstream: alle 22 h) – höchstens alle 5 min, falls die Startseite
+        // mehrfach neu entsteht. GitHub erlaubt ohne Anmeldung 60 Abfragen pro Stunde.
+        private const val UPDATE_CHECK_DELAY_MINUTES = 5
     }
 
     override suspend fun checkNewUpdate(): Result<AppUpdate?> {
@@ -71,7 +72,8 @@ class GitHubProdUpdatesRepository(private val context: Context, private val api:
     private fun shouldCheckUpdates(): Boolean {
         val updateCheckEnabled = preferences.getBoolean(PREF_KEY_GITHUB_CHECK_FOR_UPDATES, true)
         if (!updateCheckEnabled) {
-            return true
+            // PokéHub: Upstream gab hier true zurück → Schalter „Check for updates“ aus prüfte trotzdem
+            return false
         }
 
         val lastCheckUpdateTimestamp = preferences.getLong(KEY_LAST_UPDATE_CHECK, -1)
@@ -82,9 +84,9 @@ class GitHubProdUpdatesRepository(private val context: Context, private val api:
         val currentDate = Calendar.getInstance().time
 
         val difference = currentDate.time - lastCheckUpdateTimestamp
-        val hoursDifference = TimeUnit.HOURS.convert(difference, TimeUnit.MILLISECONDS)
+        val minutesDifference = TimeUnit.MINUTES.convert(difference, TimeUnit.MILLISECONDS)
 
-        return hoursDifference >= UPDATE_CHECK_DELAY_HOURS
+        return minutesDifference >= UPDATE_CHECK_DELAY_MINUTES
     }
 
     private fun updateLastUpdateCheckTime() {
@@ -106,36 +108,10 @@ class GitHubProdUpdatesRepository(private val context: Context, private val api:
     private fun isReleaseNewUpdate(releaseDto: ReleaseDto): Boolean {
         val packageInfo = PackageManagerCompat.getPackageInfo(context.packageManager, context.packageName, 0)
 
-        val currentVersion = getCurrentAppVersion(packageInfo.versionName!!)
+        // PokéHub: versionName ist z. B. „0.6.1 (abc1234) GH“ – siehe Version.fromAppVersionName
+        val currentVersion = Version.fromAppVersionName(packageInfo.versionName!!)
         val releaseVersion = Version.fromString(releaseDto.tagName)
 
         return releaseVersion > currentVersion
-    }
-
-    private fun getCurrentAppVersion(versionString: String): Version {
-        val parts = versionString.split(' ')
-        return if (parts.size == 1) {
-            val intParts = parts[0].split('.').map { it.toInt() }.ensureMinimumSize(3, 0)
-            Version(Version.ReleaseType.FINAL, intParts[0], intParts[1], intParts[2])
-        } else {
-            val versionType = enumValueOfIgnoreCase<Version.ReleaseType>(parts[0])
-            val intParts = parts[1].split('.').map { it.toInt() }.ensureMinimumSize(3, 0)
-            Version(versionType, intParts[0], intParts[1], intParts[2])
-        }
-    }
-
-    private fun <T> List<T>.ensureMinimumSize(size: Int, filler: T): List<T> {
-        return if (this.size >= size) {
-            this
-        } else {
-            val remaining = size - this.size
-            val newList = mutableListOf<T>()
-            newList.addAll(this)
-            for (i in 0..remaining) {
-                newList.add(filler)
-            }
-
-            newList
-        }
     }
 }

@@ -34,6 +34,23 @@ data class Version(val type: ReleaseType, val major: Int, val minor: Int, val pa
             }
         }
 
+        // PokéHub: Die eigene App-Version sieht z. B. so aus: „0.6.1 (abc1234) GH“ (CI hängt Commit und Flavor an).
+        // Upstream zerlegte sie an Leerzeichen und hielt „0.6.1“ für einen Release-Typ → Ausnahme, Updater blieb stumm.
+        // Hier zählt die erste Zahl „x.y“ bzw. „x.y.z“; davor darf „alpha“/„beta“ stehen.
+        private val APP_VERSION_NUMBER = Regex("""(\d+)\.(\d+)(?:\.(\d+))?""")
+
+        fun fromAppVersionName(versionName: String): Version {
+            val match = APP_VERSION_NUMBER.find(versionName) ?: throw Exception("Invalid app version name: $versionName")
+            val prefix = versionName.substring(0, match.range.first).trim().lowercase()
+            val type = when {
+                prefix.startsWith("alpha") -> ReleaseType.ALPHA
+                prefix.startsWith("beta") -> ReleaseType.BETA
+                else -> ReleaseType.FINAL
+            }
+            val (major, minor, patch) = match.destructured
+            return Version(type, major.toInt(), minor.toInt(), patch.toIntOrNull() ?: 0)
+        }
+
         private fun releaseTypeStringToValue(typeString: String): ReleaseType {
             val upperCaseType = typeString.uppercase()
             return ReleaseType.valueOf(upperCaseType)

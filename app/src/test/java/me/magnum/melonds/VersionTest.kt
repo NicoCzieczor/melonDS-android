@@ -106,6 +106,44 @@ class VersionTest {
         assertEquals(Version.Nightly, version)
     }
 
+    // PokéHub: eigene App-Version (versionName) lesen
+    @Test
+    fun testAppVersionNameFromCi() {
+        assertEquals(Version(Version.ReleaseType.FINAL, 0, 6, 0), Version.fromAppVersionName("0.6.0 (af442e1) GH"))
+        assertEquals(Version(Version.ReleaseType.FINAL, 0, 6, 12), Version.fromAppVersionName("0.6.12 (1234567) PS"))
+    }
+
+    @Test
+    fun testAppVersionNameLocal() {
+        assertEquals(Version(Version.ReleaseType.FINAL, 0, 6, 1), Version.fromAppVersionName("0.6.1 GH"))
+        assertEquals(Version(Version.ReleaseType.FINAL, 0, 6, 1), Version.fromAppVersionName("0.6.1"))
+        assertEquals(Version(Version.ReleaseType.FINAL, 1, 2, 0), Version.fromAppVersionName("1.2"))
+    }
+
+    @Test
+    fun testAppVersionNameUpstreamFormat() {
+        assertEquals(Version(Version.ReleaseType.BETA, 2, 0, 1), Version.fromAppVersionName("beta 2.0.1 GH"))
+        assertEquals(Version(Version.ReleaseType.ALPHA, 1, 9, 0), Version.fromAppVersionName("Alpha 1.9.0"))
+    }
+
+    @Test
+    fun testAppVersionNameAgainstReleaseTag() {
+        val installed = Version.fromAppVersionName("0.6.0 (af442e1) GH")
+        assert(Version.fromString("0.6.1") > installed)
+        assert(Version.fromString("0.7.0") > installed)
+        assert(!(Version.fromString("0.6.0") > installed))
+        assert(!(Version.fromString("0.6.1") > Version.fromAppVersionName("0.6.1 (abcdef0) GH")))
+    }
+
+    @Test
+    fun testInvalidAppVersionName() {
+        try {
+            Version.fromAppVersionName("GH")
+            fail("Did not throw")
+        } catch (e: Exception) {
+        }
+    }
+
     @Test
     fun testInvalidFromString() {
         try {
