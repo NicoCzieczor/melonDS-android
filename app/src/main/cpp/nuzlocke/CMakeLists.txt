@@ -7,6 +7,7 @@
 add_library(nuzlocke_core STATIC
     core/catch_calc.cpp
     core/damage_calc.cpp
+    core/duo_state.cpp
     core/game_data.cpp
     core/games.cpp
     core/hub_views.cpp
@@ -19,6 +20,7 @@ add_library(nuzlocke_core STATIC
     core/run_state.cpp
     core/save_block.cpp
     core/session.cpp
+    core/soul_link.cpp
     core/tracker.cpp
     core/type_calc.cpp
 )
