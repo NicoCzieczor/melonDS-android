@@ -33,10 +33,25 @@ std::shared_ptr<const nuzlocke::GameData> g_data;   // Original-Spieldaten (pt-o
 std::string g_gameCode[kMaxInstances];              // Spielcode der geladenen ROM, z. B. "CPUD"
 uint64_t g_jsonRevision[kMaxInstances] = {};         // liveJson-Zwischenspeicher: für welchen Stand …
 std::string g_json[kMaxInstances];                  // … und welche Daten er gebaut wurde
+// Entschlüsselter Stand zu g_json (Boxen, Run-Ansichten brauchen ihn) und ein Zähler, der bei jedem Neubau steigt
+// (auch wenn nur das Spiel gewechselt hat und die Revision gleich bleibt) – daran hängt der runJson-Zwischenspeicher
+std::shared_ptr<const nuzlocke::SaveContents> g_contents[kMaxInstances];
+uint64_t g_liveBuild[kMaxInstances] = {};
+uint64_t g_runBuild[kMaxInstances] = {};      // runJson-Zwischenspeicher: gebaut mit Live-Stand Nr. …
+uint64_t g_runRevision[kMaxInstances] = {};   // … und Run-Stand (+1, 0 = nichts zwischengespeichert)
+std::string g_runJson[kMaxInstances];
+uint64_t g_logRevision[kMaxInstances] = {};   // runLogJson-Zwischenspeicher (+1, 0 = nichts)
+std::string g_logJson[kMaxInstances];
 
 nuzlocke::Session* sessionFor(int id)
 {
     return id >= 0 && id < kMaxInstances ? &g_sessions[id] : nullptr;
+}
+
+// dump(-1, ' ', false, replace): kaputtes UTF-8 (sollte nie vorkommen) wird ersetzt statt eine Ausnahme zu werfen
+std::string dump(const nlohmann::json& j)
+{
+    return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 // Jede Log-Zeile auch nach logcat (Filter: adb logcat -s PokeHub)
@@ -70,8 +85,8 @@ void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir
 
     std::lock_guard<std::mutex> lock(g_mutex);
     g_data = std::move(data);
-    for (uint64_t& r : g_jsonRevision)
-        r = 0;
+    for (int i = 0; i < kMaxInstances; i++)
+        g_jsonRevision[i] = g_runRevision[i] = g_logRevision[i] = 0;   // neue Daten → alles neu bauen
 }
 
 void onFrame(int instanceId, melonDS::NDS& nds)
@@ -136,9 +151,9 @@ std::string liveJson(int instanceId)
               : l.status.state == nuzlocke::LiveState::Lost ? "lost" : "search";
 
     // Seiten-JSON aus dem Kern (core/hub_views, gleich wie am Desktop) + das geladene Spiel
-    std::unique_ptr<nuzlocke::SaveContents> contents;
+    std::shared_ptr<const nuzlocke::SaveContents> contents;
     if (l.save && data && state != "none" && state != "other")
-        contents = std::make_unique<nuzlocke::SaveContents>(
+        contents = std::make_shared<const nuzlocke::SaveContents>(
             nuzlocke::readSaveBlocks(*data, l.save->general.data(), l.save->storage.data()));
     nlohmann::json out = data ? nuzlocke::views::live(*data, state, l.save.get(), contents.get())
                               : nlohmann::json{{"state", state}};
@@ -146,12 +161,99 @@ std::string liveJson(int instanceId)
     // Welche Daten die Seiten zeigen (Kopf der Startseite „Platin · Originaldaten“). ROM-Daten kommen in 6g.
     out["data"] = {{"gameName", data ? data->gameName : std::string()}, {"label", "Originaldaten"}};
 
-    // dump(-1, ' ', false, replace): kaputtes UTF-8 (sollte nie vorkommen) wird ersetzt statt eine Ausnahme zu werfen
-    std::string json = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    std::string json = dump(out);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_jsonRevision[instanceId] = rev;
     g_json[instanceId] = json;
+    g_contents[instanceId] = std::move(contents);
+    g_liveBuild[instanceId]++;
     return json;
+}
+
+std::string boxJson(int instanceId, int box)
+{
+    if (!sessionFor(instanceId))
+        return "[]";
+    liveJson(instanceId);   // bringt den entschlüsselten Stand auf den neuesten Stand (billig, wenn nichts neu ist)
+    std::shared_ptr<const nuzlocke::GameData> data;
+    std::shared_ptr<const nuzlocke::SaveContents> contents;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        data = g_data;
+        contents = g_contents[instanceId];
+    }
+    return data ? dump(nuzlocke::views::box(*data, contents.get(), box)) : "[]";
+}
+
+uint64_t runRevision(int instanceId)
+{
+    nuzlocke::Session* session = sessionFor(instanceId);
+    return session ? session->runRevision() : 0;
+}
+
+std::string runJson(int instanceId)
+{
+    nuzlocke::Session* session = sessionFor(instanceId);
+    if (!session)
+        return "{}";
+    liveJson(instanceId);
+    // Revision vor run() lesen (wie bei liveJson): lieber einmal zu oft neu bauen als einen Stand verschlucken
+    const uint64_t rev = session->runRevision() + 1;
+    std::shared_ptr<const nuzlocke::GameData> data;
+    std::shared_ptr<const nuzlocke::SaveContents> contents;
+    uint64_t build = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        build = g_liveBuild[instanceId];
+        if (g_runRevision[instanceId] == rev && g_runBuild[instanceId] == build)
+            return g_runJson[instanceId];
+        data = g_data;
+        contents = g_contents[instanceId];
+    }
+    if (!data)
+        return "{}";
+
+    const std::shared_ptr<const nuzlocke::RunState> run = session->run();
+    const nlohmann::json out = {
+        {"summary", nuzlocke::views::runSummary(*data, run.get(), contents.get())},
+        {"page", nuzlocke::views::runPage(*data, run.get(), contents.get())},
+    };
+    std::string json = dump(out);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_runRevision[instanceId] = rev;
+    g_runBuild[instanceId] = build;
+    g_runJson[instanceId] = json;
+    return json;
+}
+
+std::string runLogJson(int instanceId)
+{
+    nuzlocke::Session* session = sessionFor(instanceId);
+    if (!session)
+        return "[]";
+    const uint64_t rev = session->runRevision() + 1;
+    std::shared_ptr<const nuzlocke::GameData> data;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_logRevision[instanceId] == rev)
+            return g_logJson[instanceId];
+        data = g_data;
+    }
+    if (!data)
+        return "[]";
+
+    const std::shared_ptr<const nuzlocke::RunState> run = session->run();
+    std::string json = dump(nuzlocke::views::runLog(*data, run.get()));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_logRevision[instanceId] = rev;
+    g_logJson[instanceId] = json;
+    return json;
+}
+
+void reviveMon(int instanceId, const std::string& key)
+{
+    if (nuzlocke::Session* session = sessionFor(instanceId))
+        session->reviveMon(key);
 }
 
 std::string viewJson(const std::string& name, const std::string& argsJson)
@@ -171,12 +273,12 @@ std::string viewJson(const std::string& name, const std::string& argsJson)
 
     try
     {
-        return nuzlocke::views::call(*data, name, args).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        return dump(nuzlocke::views::call(*data, name, args));
     }
     catch (const std::exception& e)
     {
         nuzlocke::Log::write("Ansicht " + name + " fehlgeschlagen: " + e.what());
-        return nlohmann::json{{"error", e.what()}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        return dump(nlohmann::json{{"error", e.what()}});
     }
 }
 

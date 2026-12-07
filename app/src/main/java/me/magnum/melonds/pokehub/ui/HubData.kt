@@ -152,11 +152,30 @@ fun probColor(p: Double): Color = Color(
 )
 
 /** KP in Prozent wie im Hub (hpTextColor): grün > 50, gelb > 20, sonst rot */
-fun hpColor(percent: Int): Color = Color(
+fun hpColor(percent: Int): Color = hpColor(percent.toDouble())
+
+fun hpColor(percent: Double): Color = Color(
     when {
         percent > 50 -> 0xFF50E880
         percent > 20 -> 0xFFFFDA08
         else -> 0xFFF05050
+    }
+)
+
+// Team-Seite (Theme.qml): K.O. und tot (bleibt tot, dunkler als K.O.)
+val FaintRed = Color(0xFFF05050)
+val DeadRed = Color(0xFFB0384C)
+
+/** Status-Plakette wie Theme.statusColor */
+fun statusColor(label: String): Color = Color(
+    when (label) {
+        "☠ TOT" -> 0xFF6E2232
+        "K.O." -> 0xFFF05050
+        "PAR" -> 0xFFC9B02E
+        "GIF" -> 0xFFA050C0
+        "BRT" -> 0xFFE06030
+        "GFR" -> 0xFF60B0E0
+        else -> 0xFF8090A0
     }
 )
 

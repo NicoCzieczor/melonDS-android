@@ -4,9 +4,11 @@ import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import me.magnum.melonds.R
 
@@ -56,6 +58,15 @@ class PokeHubController {
     /** Letzter Live-Stand aus dem Kern (PokeHubNative.liveJson), null = noch nicht gelesen */
     var live by mutableStateOf<JsonObject?>(null)
 
+    /** Zählt jeden neuen Live-Stand – Seiten, die selbst nachladen (Boxen), hängen daran */
+    var liveCount by mutableLongStateOf(0L)
+
+    /** Run aus dem Kern (PokeHubNative.runJson): { summary: { dead, cap }, page: Run-Seite }, null = noch nicht gelesen */
+    var run by mutableStateOf<JsonObject?>(null)
+
+    /** Protokoll für „Verlauf“ (PokeHubNative.runLogJson), älteste zuerst */
+    var runLog by mutableStateOf<JsonArray?>(null)
+
     /**
      * Ein Textfeld in PokéHub hat den Fokus → Tasten einer echten Tastatur gehören dem Textfeld, nicht dem Spiel
      * (EmulatorActivity.dispatchKeyEvent). Controller-Tasten gehen weiter ans Spiel.
@@ -84,10 +95,14 @@ class PokeHubController {
 
     /** Seite öffnen; [arg] = Parameter der Seite (Pokémon-Seite: Nationaldex-Nr.) */
     fun open(page: HubPage, arg: Int = 0) {
-        if (page != HubPage.HOME) {
-            stack.add(HubEntry(page, arg))
-            textInputFocused = false
-        }
+        if (page != HubPage.HOME)
+            push(HubEntry(page, arg))
+    }
+
+    /** Fertigen Eintrag öffnen – für Seiten, die mit vorbelegtem Zustand starten (Pokémon-Seite mit Form aus dem Team) */
+    fun push(entry: HubEntry) {
+        stack.add(entry)
+        textInputFocused = false
     }
 
     /** Zurück-Geste / Pfeil: eine Seite zurück, auf der Startseite zurück zum Spiel */

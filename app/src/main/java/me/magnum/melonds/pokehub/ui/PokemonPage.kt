@@ -58,6 +58,13 @@ private class PokemonState {
     val openMoves: SnapshotStateList<String> = mutableStateListOf()   // aufgeklappte Attacken („level:84“)
 }
 
+/** Pokémon-Seite mit vorgewählter Form ([form] = Index wie im Kern, -1 Grundform) und ♀-Sprite öffnen (Team-Details) */
+fun PokeHubController.openPokemon(id: Int, form: Int = -1, female: Boolean = false) {
+    val entry = HubEntry(HubPage.POKEMON, id)
+    entry.state("pokemon") { PokemonState().also { it.form = form; it.female = female } }
+    push(entry)
+}
+
 private val MOVE_TABS = listOf("level" to "Level", "tm" to "TM/VM", "tutor" to "Tutor", "egg" to "Ei")
 
 /** Wertebalken wie im Hub (PokemonInfo statBarColor) */

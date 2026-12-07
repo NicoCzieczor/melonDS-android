@@ -33,6 +33,21 @@ object PokeHubNative {
     /** Live-Stand als JSON (core/hub_views views::live): state, trainer, party, daycare, boxNames …, dazu game und data. */
     fun liveJson(): String = String(liveJsonBytes(), Charsets.UTF_8)
 
+    /** Eine Box des Live-Stands (views::box): 30 Einträge, Pokémon oder null. Ohne Stand → [] */
+    fun boxJson(box: Int): String = String(boxJsonBytes(box), Charsets.UTF_8)
+
+    /** Steigt bei jedem neuen Run-Stand (Ereignis, Tod zurückgenommen) – zum Pollen neben [liveRevision]. */
+    external fun runRevision(): Long
+
+    /** Run: { summary: { dead, cap }, page: Run-Seite } – hängt an Run und Live-Stand. */
+    fun runJson(): String = String(runJsonBytes(), Charsets.UTF_8)
+
+    /** Protokoll für „Verlauf“ (älteste zuerst) – hängt nur am Run. */
+    fun runLogJson(): String = String(runLogJsonBytes(), Charsets.UTF_8)
+
+    /** Tod von Hand zurücknehmen ([key] = PID-TID-SID); wirkt beim nächsten Lesevorgang, dann steigt [runRevision]. */
+    fun reviveMon(key: String) = reviveMonBytes(key.toByteArray(Charsets.UTF_8))
+
     /**
      * Nachschlage-Ansicht aus dem Kern (core/hub_views views::call): [name] z. B. "types", "defenseProfile",
      * [argsJson] die Parameter als JSON-Objekt. Antwort JSON, bei Fehler { error }. Rechnet im aufrufenden Thread.
@@ -43,4 +58,8 @@ object PokeHubNative {
     private external fun setup(gameDataJson: ByteArray, filesDir: String)
     private external fun liveJsonBytes(): ByteArray
     private external fun viewJsonBytes(name: ByteArray, argsJson: ByteArray): ByteArray
+    private external fun boxJsonBytes(box: Int): ByteArray
+    private external fun runJsonBytes(): ByteArray
+    private external fun runLogJsonBytes(): ByteArray
+    private external fun reviveMonBytes(key: ByteArray)
 }

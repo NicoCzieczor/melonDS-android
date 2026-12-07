@@ -6,7 +6,7 @@
 // Threads:
 //  - onFrame() kommt aus dem Emu-Thread direkt nach RunFrame() → nur Session::onFrame (kopiert alle 15 Frames den RAM).
 //  - onRomLoaded() kommt aus dem Thread, der die ROM lädt (JNI-Aufruf aus Kotlin).
-//  - setup()/liveRevision()/liveJson() kommen aus Kotlin (PokeHubNative), beliebiger Thread.
+//  - setup() und alle Abfragen (liveJson, runJson, boxJson …) kommen aus Kotlin (PokeHubNative), beliebiger Thread.
 
 #pragma once
 
@@ -34,6 +34,22 @@ uint64_t liveRevision(int instanceId);
 // Live-Stand als JSON (UTF-8): Seiten-JSON aus dem Kern (core/hub_views views::live, wie Hub.live am Desktop)
 // plus game: { code, key, name } (geladene ROM) und data: { gameName, label } (Daten der Seiten).
 std::string liveJson(int instanceId);
+
+// Eine Box des Live-Stands: 30 Einträge, Pokémon oder null (views::box). Ungültige Box / kein Stand → []
+std::string boxJson(int instanceId, int box);
+
+// Steigt bei jedem neuen Run-Stand (Ereignis, Tod zurückgenommen) – zum Pollen neben liveRevision
+uint64_t runRevision(int instanceId);
+
+// Run für Team- und Run-Seite: { summary: views::runSummary (Tote, Level-Cap), page: views::runPage }.
+// Hängt am Run UND am Live-Stand (Cap, Story-Marker) → nach liveRevision- oder runRevision-Wechsel neu holen.
+std::string runJson(int instanceId);
+
+// Protokoll für „Verlauf“ (views::runLog, älteste zuerst). Hängt nur am Run.
+std::string runLogJson(int instanceId);
+
+// Tod von Hand zurücknehmen (Schlüssel PID-TID-SID); wirkt beim nächsten Lesevorgang, danach steigt runRevision
+void reviveMon(int instanceId, const std::string& key);
 
 // Nachschlage-Ansichten (Typen, Pokédex, Fangrate, Schaden): core/hub_views views::call(name, args) mit den
 // Spieldaten, args als JSON-Text. Ergebnis JSON (UTF-8), bei Fehler { error }. Beliebiger Thread.

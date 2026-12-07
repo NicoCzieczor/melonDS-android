@@ -28,7 +28,7 @@ import kotlinx.serialization.json.JsonObject
  * Vorlage: src/nuzlocke/desktop/qml/HomePage.qml im Desktop-Fork.
  */
 @Composable
-fun HomePage(entry: HubEntry, live: JsonObject?, onOpen: (HubPage) -> Unit) {
+fun HomePage(entry: HubEntry, live: JsonObject?, run: JsonObject?, onOpen: (HubPage) -> Unit) {
     val data = live.obj("data")
     val state = live.str("state")
 
@@ -85,7 +85,18 @@ fun HomePage(entry: HubEntry, live: JsonObject?, onOpen: (HubPage) -> Unit) {
                 "Team und Boxen live aus dem Spiel."
             }
             MenuRow(HubPage.TEAM.icon, HubPage.TEAM.title, teamText, showDivider = true) { onOpen(HubPage.TEAM) }
-            MenuRow(HubPage.RUN.icon, HubPage.RUN.title, "Kämpfe, Level-Cap und Friedhof.", showDivider = true) { onOpen(HubPage.RUN) }
+            // Run: nächster Kampf + Cap, sobald ein Run läuft (wie Windows)
+            val runPage = run.obj("page")
+            val fights = runPage.arr("fights")
+            val next = runPage.int("next")
+            val nextFight = if (runPage.bool("hasRun") && fights != null && next < fights.size) fights[next] as? JsonObject else null
+            val capLevel = runPage.int("capLevel")
+            val runText = if (nextFight != null) {
+                "Als Nächstes: " + nextFight.str("kind") + " " + nextFight.str("name") + (if (capLevel > 0) " · Level-Cap $capLevel" else "")
+            } else {
+                "Kämpfe, Level-Cap und Friedhof."
+            }
+            MenuRow(HubPage.RUN.icon, HubPage.RUN.title, runText, showDivider = true) { onOpen(HubPage.RUN) }
             MenuRow(HubPage.HISTORY.icon, HubPage.HISTORY.title, "Fänge, Tode und Entwicklungen dieses Runs.", showDivider = false) { onOpen(HubPage.HISTORY) }
         }
 

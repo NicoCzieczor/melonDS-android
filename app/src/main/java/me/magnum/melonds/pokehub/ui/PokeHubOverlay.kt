@@ -57,6 +57,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import me.magnum.melonds.R
 import me.magnum.melonds.pokehub.PokeHubNative
@@ -130,7 +131,8 @@ fun PokeHubOverlay(controller: PokeHubController) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                 Box(modifier = Modifier.widthIn(max = 600.dp)) {
                                     when (shown.page) {
-                                        HubPage.HOME -> HomePage(shown, controller.live, onOpen = controller::open)
+                                        HubPage.HOME -> HomePage(shown, controller.live, controller.run, onOpen = controller::open)
+                                        HubPage.TEAM -> TeamPage(shown, controller)
                                         HubPage.TYPES -> TypesPage(shown)
                                         HubPage.POKEDEX -> PokedexPage(shown, onOpen = { controller.open(HubPage.POKEMON, it) })
                                         HubPage.POKEMON -> PokemonPage(shown, onOpenSpecies = { controller.open(HubPage.POKEMON, it) })
@@ -148,25 +150,44 @@ fun PokeHubOverlay(controller: PokeHubController) {
     }
 }
 
-/** Fragt alle 250 ms die Revision des Live-Stands ab (billig) und holt das JSON nur bei einem neuen Stand – wie Desktop. */
+/**
+ * Fragt alle 250 ms die Revisionen von Live-Stand und Run ab (billig) und holt die JSONs nur bei einem neuen Stand –
+ * wie Desktop. Der Run (Cap, Story-Kämpfe) hängt auch am Live-Stand, das Protokoll nur am Run.
+ */
 @Composable
 private fun LivePolling(controller: PokeHubController) {
     LaunchedEffect(Unit) {
-        var seen = Long.MIN_VALUE   // beim Öffnen immer einmal lesen
+        var seenLive = Long.MIN_VALUE   // beim Öffnen immer einmal lesen
+        var seenRun = Long.MIN_VALUE
         while (isActive) {
-            val revision = PokeHubNative.liveRevision()
-            if (revision != seen) {
-                seen = revision
-                val parsed = withContext(Dispatchers.Default) {
-                    runCatching { Json.parseToJsonElement(PokeHubNative.liveJson()).jsonObject }.getOrNull()
+            val liveRevision = PokeHubNative.liveRevision()
+            val runRevision = PokeHubNative.runRevision()
+            if (liveRevision != seenLive || runRevision != seenRun) {
+                val logToo = runRevision != seenRun
+                seenLive = liveRevision
+                seenRun = runRevision
+                val (live, run, log) = withContext(Dispatchers.Default) {
+                    Triple(
+                        parseObject(PokeHubNative.liveJson()),
+                        parseObject(PokeHubNative.runJson()),
+                        if (logToo) runCatching { Json.parseToJsonElement(PokeHubNative.runLogJson()).jsonArray }.getOrNull() else null,
+                    )
                 }
-                if (parsed != null)
-                    controller.live = parsed
+                if (live != null) {
+                    controller.live = live
+                    controller.liveCount++
+                }
+                if (run != null)
+                    controller.run = run
+                if (log != null)
+                    controller.runLog = log
             }
             delay(250)
         }
     }
 }
+
+private fun parseObject(text: String): JsonObject? = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
 
 /** Kopfzeile: Zurück (nur auf Unterseiten), Titel, ✕ = zurück zum Spiel. Startseite: verschmilzt mit dem Hintergrund. */
 @Composable
