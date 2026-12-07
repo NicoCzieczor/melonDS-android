@@ -25,12 +25,12 @@ import me.magnum.melonds.pokehub.PokeHubNative
 // Vorlage: Theme.qml im Desktop-Fork – Werte dort und hier gleich halten.
 
 /**
- * Ansicht aus dem Kern ([PokeHubNative.viewJson]), im Hintergrund gerechnet. Neue [args] → neu rechnen; bis das
- * Ergebnis da ist, bleibt das alte stehen (kein Flackern). null = noch nie gerechnet.
+ * Ansicht aus dem Kern ([PokeHubNative.viewJson]), im Hintergrund gerechnet. Neue [args] oder andere Daten (ROM/Original,
+ * [HubInfo.revision]) → neu rechnen; bis das Ergebnis da ist, bleibt das alte stehen (kein Flackern). null = noch nie.
  */
 @Composable
 fun rememberView(name: String, args: JsonObject = EMPTY): State<JsonElement?> =
-    produceState<JsonElement?>(initialValue = null, name, args) {
+    produceState<JsonElement?>(initialValue = null, name, args, LocalHubInfo.current.revision) {
         value = withContext(Dispatchers.Default) {
             runCatching { Json.parseToJsonElement(PokeHubNative.viewJson(name, args.toString())) }.getOrNull()
         }
@@ -52,8 +52,11 @@ fun parseTypes(json: JsonElement?): List<HubType> =
 
 fun List<HubType>.nameOf(id: Int): String = firstOrNull { it.id == id }?.de ?: ""
 
-/** Welche Daten die Seiten zeigen („Platin“, „Originaldaten“) – aus dem Live-JSON (data) */
-data class HubInfo(val gameName: String, val dataLabel: String)
+/**
+ * Welche Daten die Seiten zeigen („Platin“, „Daten aus dem Spiel“) – aus dem Live-JSON (data). [revision] steigt bei
+ * jedem Wechsel der Daten (andere ROM, Quelle umgeschaltet).
+ */
+data class HubInfo(val gameName: String, val dataLabel: String, val revision: Long = 0)
 
 val LocalHubInfo = staticCompositionLocalOf { HubInfo("", "") }
 

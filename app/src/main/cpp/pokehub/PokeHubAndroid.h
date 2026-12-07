@@ -25,14 +25,22 @@ void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir
 // Emu-Thread, direkt nach nds.RunFrame()
 void onFrame(int instanceId, melonDS::NDS& nds);
 
-// Nach dem Laden einer ROM: Spielcode aus dem Header merken und ins Log schreiben
+// Nach dem Laden einer ROM: Spielcode aus dem Header merken und ins Log schreiben; bei Platin die Daten aus der ROM
+// lesen (Werte, Attacken, Entwicklungen, Fundorte – auch randomisiert), gleiche ROM nur einmal
 void onRomLoaded(int instanceId, melonDS::NDS& nds);
+
+// Steigt, wenn sich die Daten der Seiten ändern (andere ROM, Quelle umgeschaltet) – Seiten rechnen dann neu
+uint64_t dataRevision();
+
+// Datenquelle: true = aus der geladenen ROM (Standard, falls lesbar), false = Originaldaten
+void setDataSource(bool fromRom);
 
 // Steigt bei jedem neuen Live-Stand (billig, für Polling alle 250 ms – 1 s)
 uint64_t liveRevision(int instanceId);
 
 // Live-Stand als JSON (UTF-8): Seiten-JSON aus dem Kern (core/hub_views views::live, wie Hub.live am Desktop)
-// plus game: { code, key, name } (geladene ROM) und data: { gameName, label } (Daten der Seiten).
+// plus game: { code, key, name } (geladene ROM) und data: { gameName, label, source, romAvailable, romSummary,
+// revision } (Daten der Seiten).
 std::string liveJson(int instanceId);
 
 // Eine Box des Live-Stands: 30 Einträge, Pokémon oder null (views::box). Ungültige Box / kein Stand → []

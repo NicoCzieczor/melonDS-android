@@ -93,7 +93,7 @@ fun PokeHubOverlay(controller: PokeHubController) {
             CompositionLocalProvider(
                 LocalHubTypes provides remember(types) { parseTypes(types) },
                 LocalTypeSheet provides typeSheet,
-                LocalHubInfo provides HubInfo(data.str("gameName"), data.str("label")),
+                LocalHubInfo provides HubInfo(data.str("gameName"), data.str("label"), data.dbl("revision").toLong()),
                 LocalHubController provides controller,
             ) {
                 Box(
@@ -164,13 +164,16 @@ private fun LivePolling(controller: PokeHubController) {
         val previewFile = File(context.filesDir, "preview-run.json")
         var seenLive = Long.MIN_VALUE   // beim Öffnen immer einmal lesen
         var seenRun = Long.MIN_VALUE
+        var seenData = Long.MIN_VALUE   // andere Daten (ROM/Original) → alles neu, Namen im Protokoll inklusive
         while (isActive) {
             val liveRevision = PokeHubNative.liveRevision()
             val runRevision = PokeHubNative.runRevision()
-            if (liveRevision != seenLive || runRevision != seenRun) {
-                val logToo = runRevision != seenRun
+            val dataRevision = PokeHubNative.dataRevision()
+            if (liveRevision != seenLive || runRevision != seenRun || dataRevision != seenData) {
+                val logToo = runRevision != seenRun || dataRevision != seenData
                 seenLive = liveRevision
                 seenRun = runRevision
+                seenData = dataRevision
                 val (live, run, log) = withContext(Dispatchers.Default) {
                     Triple(
                         parseObject(PokeHubNative.liveJson()),

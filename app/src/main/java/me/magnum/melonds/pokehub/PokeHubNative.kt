@@ -24,7 +24,25 @@ object PokeHubNative {
                 ByteArray(0)
             }
             setup(data, appContext.filesDir.absolutePath)
+            setDataSourceNative(prefs(appContext).getBoolean(PREF_FROM_ROM, true))
         }
+    }
+
+    private const val PREFS = "pokehub"
+    private const val PREF_FROM_ROM = "dataFromRom"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Steigt, wenn sich die Daten der Seiten ändern (andere ROM geladen, Quelle umgeschaltet). */
+    external fun dataRevision(): Long
+
+    /**
+     * Datenquelle der Seiten: [fromRom] = Werte, Attacken, Entwicklungen und Fundorte aus der geladenen ROM (Standard,
+     * wichtig bei randomisierten Spielen), sonst Originaldaten. Die Wahl wird gespeichert.
+     */
+    fun setDataSource(context: Context, fromRom: Boolean) {
+        prefs(context.applicationContext).edit().putBoolean(PREF_FROM_ROM, fromRom).apply()
+        setDataSourceNative(fromRom)
     }
 
     /** Steigt bei jedem neuen Live-Stand – billig, zum Pollen. */
@@ -56,6 +74,7 @@ object PokeHubNative {
         String(viewJsonBytes(name.toByteArray(Charsets.UTF_8), argsJson.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
 
     private external fun setup(gameDataJson: ByteArray, filesDir: String)
+    private external fun setDataSourceNative(fromRom: Boolean)
     private external fun liveJsonBytes(): ByteArray
     private external fun viewJsonBytes(name: ByteArray, argsJson: ByteArray): ByteArray
     private external fun boxJsonBytes(box: Int): ByteArray

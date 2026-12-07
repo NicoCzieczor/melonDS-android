@@ -11,9 +11,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +28,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonObject
+import me.magnum.melonds.pokehub.PokeHubNative
 
 /**
  * PokéHub Emu: Startseite – Gruppen wie im Hub, jede als Menüfenster wie im Spiel.
@@ -53,6 +60,36 @@ fun HomePage(entry: HubEntry, live: JsonObject?, run: JsonObject?, onOpen: (HubP
             val gameName = data.str("gameName")
             if (gameName.isNotEmpty()) {
                 Text(text = gameName + " · " + data.str("label"), fontSize = 13.sp, color = HubColors.muted)
+            }
+        }
+
+        // Datenquelle: nur sichtbar, wenn das geladene Spiel lesbare Daten hat (z. B. randomisiertes Platin). Die Wahl
+        // gilt sofort (Seiten rechnen neu) und wird gespeichert.
+        if (data.bool("romAvailable")) {
+            val context = LocalContext.current
+            val serverSource = data.str("source")
+            var source by remember(serverSource) { mutableStateOf(serverSource) }   // sofort umschalten, Kern folgt
+            val gameName = data.str("gameName")
+            HubCard(kicker = "Daten") {
+                Segmented(
+                    options = listOf(SegOption("original", "Original"), SegOption("rom", "Aus dem Spiel")),
+                    current = source,
+                    onPick = {
+                        source = it
+                        PokeHubNative.setDataSource(context, it == "rom")
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                val summary = data.str("romSummary")
+                Text(
+                    text = if (source != "rom") "Werte, Attacken, Entwicklungen und Fundorte wie im normalen $gameName."
+                           else "Werte, Attacken, Entwicklungen und Fundorte aus der geladenen ROM. " +
+                               (if (summary.isEmpty()) "Sie sind identisch mit dem Original." else "Anders als im Original: $summary."),
+                    fontSize = 12.sp,
+                    color = HubColors.muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

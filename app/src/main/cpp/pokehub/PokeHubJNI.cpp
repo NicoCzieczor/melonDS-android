@@ -62,6 +62,18 @@ Java_me_magnum_melonds_pokehub_PokeHubNative_liveJsonBytes(JNIEnv* env, jobject 
     return toBytes(env, pokehub::liveJson(kInstance));
 }
 
+JNIEXPORT jlong JNICALL
+Java_me_magnum_melonds_pokehub_PokeHubNative_dataRevision(JNIEnv* env, jobject thiz)
+{
+    return jlong(pokehub::dataRevision());
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_PokeHubNative_setDataSourceNative(JNIEnv* env, jobject thiz, jboolean fromRom)
+{
+    pokehub::setDataSource(fromRom == JNI_TRUE);
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_me_magnum_melonds_pokehub_PokeHubNative_boxJsonBytes(JNIEnv* env, jobject thiz, jint box)
 {

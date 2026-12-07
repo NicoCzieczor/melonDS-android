@@ -2,6 +2,7 @@
 
 #include "pokehub/PokeHubAndroid.h"
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 
@@ -11,6 +12,7 @@
 #include "nuzlocke/core/games.h"
 #include "nuzlocke/core/hub_views.h"
 #include "nuzlocke/core/log.h"
+#include "nuzlocke/core/rom_data.h"
 #include "nuzlocke/core/save_block.h"
 #include "nuzlocke/core/session.h"
 #include "nuzlocke/third_party/nlohmann/json.hpp"
@@ -43,9 +45,47 @@ std::string g_runJson[kMaxInstances];
 uint64_t g_logRevision[kMaxInstances] = {};   // runLogJson-Zwischenspeicher (+1, 0 = nichts)
 std::string g_logJson[kMaxInstances];
 
+// Daten aus der geladenen ROM (Platin, auch randomisiert) – wie Windows (desktop/PokeHubData romData). Dieselbe ROM
+// (Fingerabdruck der gelesenen Dateien) wird nur einmal gelesen. Gezeigt werden sie, solange g_useRom an ist.
+std::shared_ptr<const nuzlocke::GameData> g_romData;
+std::string g_romSummary;                     // „bei 490 Pokémon die Fundorte, …“, leer = wie das Original
+uint64_t g_romPrint = 0;
+bool g_useRom = true;                         // Standard „Aus dem Spiel“; Kotlin setzt beim Start die gespeicherte Wahl
+uint64_t g_dataRevision = 1;                  // steigt, wenn sich die gezeigten Daten ändern (Seiten rechnen neu)
+
 nuzlocke::Session* sessionFor(int id)
 {
     return id >= 0 && id < kMaxInstances ? &g_sessions[id] : nullptr;
+}
+
+// Die Daten, die die Seiten zeigen (nur mit g_mutex aufrufen)
+std::shared_ptr<const nuzlocke::GameData> shownDataLocked()
+{
+    return g_useRom && g_romData ? g_romData : g_data;
+}
+
+// Gezeigte Daten haben sich geändert → alle Zwischenspeicher neu bauen (nur mit g_mutex aufrufen)
+void dataChangedLocked()
+{
+    g_dataRevision++;
+    for (int i = 0; i < kMaxInstances; i++)
+        g_jsonRevision[i] = g_runRevision[i] = g_logRevision[i] = 0;
+}
+
+// Kurzfassung, was die ROM anders macht – gleicher Text wie am Desktop (desktop/PokeHubData.cpp romData)
+std::string romSummary(const nuzlocke::RomDataReport& rep)
+{
+    std::vector<std::string> parts;
+    auto count = [](int n) { return "bei " + std::to_string(n) + " Pokémon die "; };
+    if (rep.speciesChanged) parts.push_back(count(rep.speciesChanged) + "Werte, Typen oder Fähigkeiten");
+    if (rep.learnsetsChanged) parts.push_back(count(rep.learnsetsChanged) + "Level-Attacken");
+    if (rep.evolutionsChanged) parts.push_back(count(rep.evolutionsChanged) + "Entwicklungen");
+    if (rep.wildChanged) parts.push_back(count(rep.wildChanged) + "Fundorte");
+    if (rep.movesChanged) parts.push_back(std::to_string(rep.movesChanged) + " Attacken selbst (Typ, Stärke …)");
+    std::string out;
+    for (size_t i = 0; i < parts.size(); i++)
+        out += (i ? ", " : "") + parts[i];
+    return out;
 }
 
 // dump(-1, ' ', false, replace): kaputtes UTF-8 (sollte nie vorkommen) wird ersetzt statt eine Ausnahme zu werfen
@@ -85,8 +125,7 @@ void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir
 
     std::lock_guard<std::mutex> lock(g_mutex);
     g_data = std::move(data);
-    for (int i = 0; i < kMaxInstances; i++)
-        g_jsonRevision[i] = g_runRevision[i] = g_logRevision[i] = 0;   // neue Daten → alles neu bauen
+    dataChangedLocked();
 }
 
 void onFrame(int instanceId, melonDS::NDS& nds)
@@ -100,15 +139,74 @@ void onRomLoaded(int instanceId, melonDS::NDS& nds)
     if (!sessionFor(instanceId))
         return;
     std::string code;
-    if (const auto* cart = nds.NDSCartSlot.GetCart())
+    const auto* cart = nds.NDSCartSlot.GetCart();
+    if (cart)
         code.assign(cart->GetHeader().GameCode, 4);
     const nuzlocke::GameId game = nuzlocke::identifyGame(code);
     nuzlocke::Log::write("Spiel geladen: " + (game.key.empty() ? std::string("kein bekanntes Pokémon-Spiel") : game.nameDe)
                          + " (" + code + ")" + (game.key == "platinum" || game.key.empty() ? "" : " – PokéHub kann bisher nur Platin"));
 
+    // Daten aus der ROM (nur für Spiele, zu denen es Originaldaten gibt – bisher Platin). Läuft im Lade-Thread, nicht im
+    // Emu-Thread; dauert am Desktop ≈ 4 ms. Dieselbe ROM wie zuletzt → nichts zu tun.
+    std::shared_ptr<const nuzlocke::GameData> original;
+    uint64_t knownPrint = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        original = g_data;
+        knownPrint = g_romData ? g_romPrint : 0;
+    }
+    std::shared_ptr<const nuzlocke::GameData> rom;
+    std::string summary;
+    uint64_t print = 0;
+    const bool readable = cart && original && game.key == original->game && cart->GetROM() && cart->GetROMLength() >= 0x200;
+    if (readable)
+        print = nuzlocke::romDataFingerprint(cart->GetROM(), cart->GetROMLength());
+    const bool same = print && print == knownPrint;
+    if (print && !same)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        nuzlocke::RomDataReport rep;
+        std::string error;
+        rom = nuzlocke::gameDataFromRom(*original, cart->GetROM(), cart->GetROMLength(), &rep, &error);
+        const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        if (!rom)
+            nuzlocke::Log::write("ROM-Daten nicht gelesen: " + error);
+        else
+        {
+            summary = romSummary(rep);
+            nuzlocke::Log::write("ROM-Daten gelesen (" + rep.gameCode + ", " + std::to_string(ms) + " ms): "
+                                 + (summary.empty() ? "wie das Original" : summary));
+        }
+    }
+
     std::lock_guard<std::mutex> lock(g_mutex);
     g_gameCode[instanceId] = code;
     g_jsonRevision[instanceId] = 0;   // Spiel gewechselt → JSON neu bauen
+    // Andere ROM (oder ein Spiel ohne lesbare Daten) → neue bzw. keine ROM-Daten
+    if (!same && (rom || g_romData))
+    {
+        g_romData = std::move(rom);
+        g_romSummary = g_romData ? summary : std::string();
+        g_romPrint = g_romData ? print : 0;
+        dataChangedLocked();
+    }
+}
+
+uint64_t dataRevision()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_dataRevision;
+}
+
+void setDataSource(bool fromRom)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_useRom == fromRom)
+        return;
+    g_useRom = fromRom;
+    nuzlocke::Log::write(std::string("Datenquelle: ") + (fromRom ? "Spiel (ROM)" : "Original"));
+    if (g_romData)   // die gezeigten Daten ändern sich nur, wenn es ROM-Daten gibt
+        dataChangedLocked();
 }
 
 uint64_t liveRevision(int instanceId)
@@ -127,13 +225,19 @@ std::string liveJson(int instanceId)
     // Aufruf baut neu) als zu neu (→ neuer Stand würde verschluckt).
     const uint64_t rev = session->liveRevision() + 1;   // +1: 0 heißt „nichts zwischengespeichert“
     std::shared_ptr<const nuzlocke::GameData> data;
-    std::string code;
+    std::string code, summary;
+    bool romAvailable = false, useRom = false;
+    uint64_t dataRev = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_jsonRevision[instanceId] == rev)
             return g_json[instanceId];
-        data = g_data;
+        data = shownDataLocked();
         code = g_gameCode[instanceId];
+        romAvailable = g_romData != nullptr;
+        useRom = g_useRom;
+        summary = g_romSummary;
+        dataRev = g_dataRevision;
     }
 
     const nuzlocke::Session::Live l = session->live();
@@ -158,11 +262,21 @@ std::string liveJson(int instanceId)
     nlohmann::json out = data ? nuzlocke::views::live(*data, state, l.save.get(), contents.get())
                               : nlohmann::json{{"state", state}};
     out["game"] = {{"code", code}, {"key", game.key}, {"name", game.nameDe}};
-    // Welche Daten die Seiten zeigen (Kopf der Startseite „Platin · Originaldaten“). ROM-Daten kommen in 6g.
-    out["data"] = {{"gameName", data ? data->gameName : std::string()}, {"label", "Originaldaten"}};
+    // Welche Daten die Seiten zeigen (Kopf der Startseite „Platin · Daten aus dem Spiel“, Karte „Daten“) – wie Desktop
+    // Hub.gameName/dataLabel/dataSource/romAvailable/romSummary. revision steigt bei jedem Wechsel (Seiten rechnen neu).
+    out["data"] = {
+        {"gameName", data ? data->gameName : std::string()},
+        {"label", useRom && romAvailable ? "Daten aus dem Spiel" : "Originaldaten"},
+        {"source", useRom ? "rom" : "original"},
+        {"romAvailable", romAvailable},
+        {"romSummary", summary},
+        {"revision", dataRev},
+    };
 
     std::string json = dump(out);
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dataRevision != dataRev)
+        return json;   // Daten inzwischen gewechselt → nicht zwischenspeichern, der nächste Aufruf baut neu
     g_jsonRevision[instanceId] = rev;
     g_json[instanceId] = json;
     g_contents[instanceId] = std::move(contents);
@@ -179,7 +293,7 @@ std::string boxJson(int instanceId, int box)
     std::shared_ptr<const nuzlocke::SaveContents> contents;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        data = g_data;
+        data = shownDataLocked();
         contents = g_contents[instanceId];
     }
     return data ? dump(nuzlocke::views::box(*data, contents.get(), box)) : "[]";
@@ -201,14 +315,15 @@ std::string runJson(int instanceId)
     const uint64_t rev = session->runRevision() + 1;
     std::shared_ptr<const nuzlocke::GameData> data;
     std::shared_ptr<const nuzlocke::SaveContents> contents;
-    uint64_t build = 0;
+    uint64_t build = 0, dataRev = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         build = g_liveBuild[instanceId];
         if (g_runRevision[instanceId] == rev && g_runBuild[instanceId] == build)
             return g_runJson[instanceId];
-        data = g_data;
+        data = shownDataLocked();
         contents = g_contents[instanceId];
+        dataRev = g_dataRevision;
     }
     if (!data)
         return "{}";
@@ -220,6 +335,8 @@ std::string runJson(int instanceId)
     };
     std::string json = dump(out);
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dataRevision != dataRev)
+        return json;
     g_runRevision[instanceId] = rev;
     g_runBuild[instanceId] = build;
     g_runJson[instanceId] = json;
@@ -233,11 +350,13 @@ std::string runLogJson(int instanceId)
         return "[]";
     const uint64_t rev = session->runRevision() + 1;
     std::shared_ptr<const nuzlocke::GameData> data;
+    uint64_t dataRev = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_logRevision[instanceId] == rev)
             return g_logJson[instanceId];
-        data = g_data;
+        data = shownDataLocked();
+        dataRev = g_dataRevision;
     }
     if (!data)
         return "[]";
@@ -245,6 +364,8 @@ std::string runLogJson(int instanceId)
     const std::shared_ptr<const nuzlocke::RunState> run = session->run();
     std::string json = dump(nuzlocke::views::runLog(*data, run.get()));
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dataRevision != dataRev)
+        return json;
     g_logRevision[instanceId] = rev;
     g_logJson[instanceId] = json;
     return json;
@@ -261,7 +382,7 @@ std::string viewJson(const std::string& name, const std::string& argsJson)
     std::shared_ptr<const nuzlocke::GameData> data;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        data = g_data;   // Kopie des shared_ptr: Daten bleiben gültig, auch wenn setup() sie gleichzeitig ersetzt
+        data = shownDataLocked();   // Kopie des shared_ptr: bleibt gültig, auch wenn die Daten gleichzeitig wechseln
     }
     if (!data)
         return R"({"error":"Spieldaten noch nicht geladen"})";
