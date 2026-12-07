@@ -94,6 +94,7 @@ private class TeamState {
     var detailKey by mutableStateOf("")
     var detailSnapshot by mutableStateOf<JsonObject?>(null)
     var confirmRevive by mutableStateOf(false)
+    var confirmDead by mutableStateOf(false)               // Rückfrage „Als tot markieren?“ offen
     var detailScroll = ScrollState(0)
     var sheetDrag by mutableFloatStateOf(0f)              // wie weit die Schublade gerade nach unten gezogen ist (px)
 
@@ -101,6 +102,7 @@ private class TeamState {
         detailSnapshot = m
         detailKey = m.str("key")
         confirmRevive = false
+        confirmDead = false
         detailScroll = ScrollState(0)
         sheetDrag = 0f
         detailOpen = true
@@ -109,6 +111,7 @@ private class TeamState {
     fun hide() {
         detailOpen = false
         confirmRevive = false
+        confirmDead = false
     }
 }
 
@@ -208,7 +211,7 @@ fun TeamPage(entry: HubEntry, controller: PokeHubController) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         boxMons.chunked(6).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { m -> BoxCell(m, onClick = { if (m != null) s.show(m) }, modifier = Modifier.weight(1f)) }
+                                row.forEach { m -> BoxCell(m, dead = deathOf(m) != null, onClick = { if (m != null) s.show(m) }, modifier = Modifier.weight(1f)) }
                                 repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
@@ -252,6 +255,7 @@ fun TeamPage(entry: HubEntry, controller: PokeHubController) {
                     s = s,
                     maxHeight = pageHeight * 0.88f,
                     onRevive = { PokeHubNative.reviveMon(detail.str("key")); s.confirmRevive = false },
+                    onMarkDead = { PokeHubNative.markDead(detail.str("key")); s.confirmDead = false },
                     onPokedex = {
                         s.hide()
                         controller.openPokemon(detail.int("species"), detail.int("form"), detail.bool("female"))
@@ -479,20 +483,38 @@ private fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick
 
 // ── Platz in einer Box ──
 
+// Tot laut Run (z. B. Friedhof-Box, von Hand markiert): dunkel wie die tote Team-Kachel, Symbol grau, ☠ in der Ecke –
+// so sieht man beim Markieren einer ganzen Friedhof-Box, wer schon erledigt ist.
 @Composable
-private fun BoxCell(mon: JsonObject?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun BoxCell(mon: JsonObject?, dead: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(10.dp)
+    val c = HubColors
     Box(
         modifier = modifier
             .height(52.dp)
             .clip(shape)
-            .background(if (mon != null) HubColors.surface else HubColors.tint(HubColors.bg, HubColors.window, 0.6f))
-            .border(1.dp, HubColors.line, shape)
+            .background(
+                when {
+                    mon == null -> c.tint(c.bg, c.window, 0.6f)
+                    dead -> c.tint(c.surface, Color.Black, 0.45f)
+                    else -> c.surface
+                }
+            )
+            .border(1.dp, if (dead) c.tint(c.window, DeadRed, 0.7f) else c.line, shape)
             .then(if (mon != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (mon != null)
-            MonIcon(mon, scale = 1)
+            MonIcon(mon, scale = 1, grey = dead)
+        if (dead)
+            Text(
+                text = "☠",
+                fontSize = 11.sp,
+                color = c.tint(c.muted, DeadRed, 0.6f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 5.dp),
+            )
     }
 }
 
@@ -652,6 +674,7 @@ private fun DetailSheet(
     s: TeamState,
     maxHeight: androidx.compose.ui.unit.Dp,
     onRevive: () -> Unit,
+    onMarkDead: () -> Unit,
     onPokedex: () -> Unit,
 ) {
     val c = HubColors
@@ -829,6 +852,40 @@ private fun DetailSheet(
         if (!egg) {
             Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 TextAction("Im Pokédex ansehen", c.accent, onPokedex)
+            }
+        }
+
+        // Von Hand als tot markieren – für Tote aus der Zeit vor der App (der Grundstand hält alle für lebendig).
+        // Bewusst unauffällig ganz unten, mit Rückfrage wie beim Zurücknehmen.
+        if (!egg && death == null) {
+            if (!s.confirmDead) {
+                Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    TextAction("Als tot markieren", c.tint(c.muted, DeadRed, 0.5f)) { s.confirmDead = true }
+                }
+            } else {
+                val boxShape = RoundedCornerShape(12.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(boxShape)
+                        .background(c.tint(c.window, DeadRed, 0.22f))
+                        .border(1.dp, c.tint(c.window, DeadRed, 0.7f), boxShape)
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(text = "Als tot markieren?", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(top = 4.dp))
+                    Text(
+                        text = m.str("nick") + " zählt dann als gestorben (Friedhof), wie nach einem K.O. – z. B. wenn es " +
+                            "schon vor der App gestorben ist. Lässt sich zurücknehmen.",
+                        fontSize = 14.sp,
+                        color = c.text,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Row(modifier = Modifier.align(Alignment.End)) {
+                        TextAction("Abbrechen", c.muted) { s.confirmDead = false }
+                        TextAction("Als tot markieren", ReviveRed, onMarkDead)
+                    }
+                }
             }
         }
     }

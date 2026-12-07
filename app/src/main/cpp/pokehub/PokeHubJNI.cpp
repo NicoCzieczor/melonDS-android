@@ -104,6 +104,12 @@ Java_me_magnum_melonds_pokehub_PokeHubNative_reviveMonBytes(JNIEnv* env, jobject
     pokehub::reviveMon(kInstance, fromBytes(env, key));
 }
 
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_PokeHubNative_markDeadBytes(JNIEnv* env, jobject thiz, jbyteArray key)
+{
+    pokehub::markDead(kInstance, fromBytes(env, key));
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_me_magnum_melonds_pokehub_PokeHubNative_viewJsonBytes(JNIEnv* env, jobject thiz, jbyteArray name, jbyteArray args)
 {

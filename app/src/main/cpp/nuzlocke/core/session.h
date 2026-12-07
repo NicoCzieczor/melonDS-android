@@ -66,8 +66,10 @@ public:
     // Aktueller Run als unveränderlicher Schnappschuss (nullptr = noch keiner); Revision steigt bei jeder Änderung
     uint64_t runRevision() const { return runRev.load(std::memory_order_acquire); }
     std::shared_ptr<const RunState> run() const;
-    // Tod von Hand zurücknehmen (aus jedem Thread; der Worker erledigt es beim nächsten Lesen)
+    // Tod von Hand zurücknehmen bzw. von Hand als tot markieren (aus jedem Thread; der Worker erledigt es beim
+    // nächsten Lesen, in der Reihenfolge der Aufrufe)
     void reviveMon(const std::string& id);
+    void markDead(const std::string& id);
 
     static constexpr uint64_t READ_EVERY = 15;   // Frames zwischen zwei Lesevorgängen (≈ 0,25 s)
 
@@ -92,7 +94,7 @@ private:
     Locator locator;                           // nur im Worker benutzt
     std::shared_ptr<const GameData> watchedData;   // nur im Worker: Daten, deren Story-Marker der Locator beobachtet
 
-    mutable std::mutex liveMutex;              // schützt liveNow, diagDir, gameData, runDir, reviveQueue, runNow
+    mutable std::mutex liveMutex;              // schützt liveNow, diagDir, gameData, runDir, fateQueue, runNow
     Live liveNow;
     std::atomic<uint64_t> liveRev{0};
     std::string diagDir;
@@ -100,7 +102,7 @@ private:
 
     std::shared_ptr<const GameData> gameData;
     std::string runDir;
-    std::vector<std::string> reviveQueue;
+    std::vector<std::pair<std::string, bool>> fateQueue;   // (Schlüssel, true = tot markieren / false = zurücknehmen)
     std::shared_ptr<const RunState> runNow;
     std::atomic<uint64_t> runRev{0};
     RunTracker tracker;                        // nur im Worker (nach dem Ende des Workers: Destruktor)

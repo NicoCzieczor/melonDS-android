@@ -1,5 +1,5 @@
 Kopie von src/nuzlocke aus dem Desktop-Fork NicoCzieczor/melonDS (nuzlocke-core, GPL-3.0).
-Stand: 9837284a vom 2026-12-07
+Stand: 2a3c3669 vom 2026-12-07
 
 NICHT hier bearbeiten. Änderungen im Desktop-Fork machen und dort
     scripts/sync-core-android.sh

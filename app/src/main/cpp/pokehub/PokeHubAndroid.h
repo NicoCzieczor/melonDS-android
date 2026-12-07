@@ -58,6 +58,8 @@ std::string runLogJson(int instanceId);
 
 // Tod von Hand zurücknehmen (Schlüssel PID-TID-SID); wirkt beim nächsten Lesevorgang, danach steigt runRevision
 void reviveMon(int instanceId, const std::string& key);
+// Von Hand als tot markieren (z. B. Tote von vor der App); wirkt wie reviveMon beim nächsten Lesevorgang
+void markDead(int instanceId, const std::string& key);
 
 // Nachschlage-Ansichten (Typen, Pokédex, Fangrate, Schaden): core/hub_views views::call(name, args) mit den
 // Spieldaten, args als JSON-Text. Ergebnis JSON (UTF-8), bei Fehler { error }. Beliebiger Thread.

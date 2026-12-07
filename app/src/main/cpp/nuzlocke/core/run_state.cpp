@@ -559,6 +559,32 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs)
     return true;
 }
 
+bool RunTracker::markDead(const std::string& id, int64_t nowMs)
+{
+    auto it = have ? run.mons.find(id) : run.mons.end();
+    if (it == run.mons.end() || it->second.fate != MonFate::Alive)
+        return false;
+    RunMon& rm = it->second;
+    badgeCount = countBadges(run.badges);
+    rm.fate = MonFate::Dead;
+    rm.deathMs = nowMs;
+    rm.deathPlayTime = run.playTime;
+    rm.deathLevel = rm.level;
+    rm.deathSpecies = rm.species;
+    RunLogEntry e;
+    e.ms = nowMs;
+    e.playTime = run.playTime;
+    e.type = "death";
+    e.id = id;
+    e.species = rm.species;
+    e.nick = rm.nick;
+    e.level = rm.level;
+    e.from = 1;                                      // von Hand markiert
+    std::vector<RunLogEntry> ignored;
+    add(ignored, e);
+    return true;
+}
+
 bool RunTracker::flush()
 {
     if (!have || storage.empty() || !changed)
@@ -605,7 +631,7 @@ std::string describeEntry(const RunLogEntry& e, const GameData& d)
     if (e.type == "starter") return "Starter: " + species(e.species) + lv;
     if (e.type == "gift") return "Erhalten: " + species(e.species) + lv + (e.met ? " in " + place(e.met) : "");
     if (e.type == "egg") return "Ei erhalten" + (e.met ? " in " + place(e.met) : "");
-    if (e.type == "death") return "Tod: " + name + lv;
+    if (e.type == "death") return "Tod: " + name + lv + (e.from == 1 ? " – von Hand markiert" : "");
     if (e.type == "revive") return "Tod zurückgenommen: " + name;
     if (e.type == "hatch") return "Geschlüpft: " + species(e.species);
     if (e.type == "evolve") return "Entwickelt: " + (e.nick.empty() ? "" : e.nick + " – ") + species(e.from) + " → " + species(e.species);

@@ -58,7 +58,8 @@ struct RunLogEntry
     int species = 0;
     std::string nick;
     int level = 0;
-    int from = 0;                       // evolve: alte Art; level: altes Level; start: Anzahl Pokémon; gone: 1 = war tot
+    int from = 0;                       // evolve: alte Art; level: altes Level; start: Anzahl Pokémon; gone: 1 = war tot;
+                                        // death: 1 = von Hand markiert
     int met = 0, metLevel = 0, ball = 0;   // Fang/Geschenk/Ei: Ort, Level, Ball; hatch: Ort
     int bit = -1;                       // badge: Orden-Nr. im Spiel (0 Kohle … 7 Leucht, pret badges.txt)
     int badges = 0;                     // Anzahl Orden zu dem Zeitpunkt
@@ -92,6 +93,9 @@ public:
     std::vector<RunLogEntry> tick(long long playTime, int64_t nowMs);
     // Tod von Hand zurücknehmen → Eintrag „revive“. false = unbekannt oder nicht tot.
     bool revive(const std::string& id, int64_t nowMs);
+    // Von Hand als tot markieren (z. B. Tote aus der Zeit vor der App, die beim Grundstand als lebendig übernommen
+    // wurden) → Eintrag „death“ mit from = 1. false = unbekannt oder nicht lebendig.
+    bool markDead(const std::string& id, int64_t nowMs);
 
     const RunState* state() const { return have ? &run : nullptr; }
     bool dirty() const { return changed; }

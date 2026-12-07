@@ -1,6 +1,7 @@
-**Neu in 0.6.2**
+**Neu in 0.6.3**
 
-- Wird ein Update abgebrochen, sagt die App jetzt Bescheid und bietet es beim nächsten Start gleich wieder an.
+- **Als tot markieren:** Für Pokémon, die schon vor der App gestorben sind (z. B. in deiner Friedhof-Box). Pokémon im Team oder in der Box antippen, ganz nach unten scrollen, „Als tot markieren“. Lässt sich wie jeder Tod wieder zurücknehmen.
+- Tote Pokémon sind jetzt auch in den Boxen zu erkennen (dunkel mit ☠).
 
 **Was drin ist**
 

@@ -461,7 +461,7 @@ json runLog(const GameData& d, const RunState* run)
             }
             else if (type == "hatch") { if (e.met) sub.push_back(placeName(d, e.met)); }
             else if (type == "evolve") sub.push_back("aus " + speciesName(d, e.from) + " · Lv " + std::to_string(e.level));
-            else if (type == "death") sub.push_back("Lv " + std::to_string(e.level));
+            else if (type == "death") sub.push_back("Lv " + std::to_string(e.level) + (e.from == 1 ? " · von Hand markiert" : ""));
             else if (type == "revive") sub.push_back("Tod zurückgenommen");
             else if (type == "level") sub.push_back("Lv " + std::to_string(e.from) + " → " + std::to_string(e.level));
             else if (type == "gone") sub.push_back(e.from == 1 ? std::string("war tot – freigelassen") : "Lv " + std::to_string(e.level));

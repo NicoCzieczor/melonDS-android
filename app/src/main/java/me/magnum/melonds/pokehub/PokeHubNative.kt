@@ -66,6 +66,9 @@ object PokeHubNative {
     /** Tod von Hand zurücknehmen ([key] = PID-TID-SID); wirkt beim nächsten Lesevorgang, dann steigt [runRevision]. */
     fun reviveMon(key: String) = reviveMonBytes(key.toByteArray(Charsets.UTF_8))
 
+    /** Von Hand als tot markieren (Tote von vor der App, die der Grundstand für lebendig hält); wie [reviveMon]. */
+    fun markDead(key: String) = markDeadBytes(key.toByteArray(Charsets.UTF_8))
+
     /**
      * Nachschlage-Ansicht aus dem Kern (core/hub_views views::call): [name] z. B. "types", "defenseProfile",
      * [argsJson] die Parameter als JSON-Objekt. Antwort JSON, bei Fehler { error }. Rechnet im aufrufenden Thread.
@@ -81,4 +84,5 @@ object PokeHubNative {
     private external fun runJsonBytes(): ByteArray
     private external fun runLogJsonBytes(): ByteArray
     private external fun reviveMonBytes(key: ByteArray)
+    private external fun markDeadBytes(key: ByteArray)
 }

@@ -377,6 +377,12 @@ void reviveMon(int instanceId, const std::string& key)
         session->reviveMon(key);
 }
 
+void markDead(int instanceId, const std::string& key)
+{
+    if (nuzlocke::Session* session = sessionFor(instanceId))
+        session->markDead(key);
+}
+
 std::string viewJson(const std::string& name, const std::string& argsJson)
 {
     std::shared_ptr<const nuzlocke::GameData> data;

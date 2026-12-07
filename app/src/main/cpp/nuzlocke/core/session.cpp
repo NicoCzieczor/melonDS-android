@@ -124,11 +124,11 @@ int64_t nowMs()
 void Session::trackRun()
 {
     std::shared_ptr<const GameData> data;
-    std::vector<std::string> revives;
+    std::vector<std::pair<std::string, bool>> fates;
     {
         std::lock_guard<std::mutex> lock(liveMutex);
         data = gameData;
-        revives.swap(reviveQueue);
+        fates.swap(fateQueue);
         tracker.setStorageDir(runDir);
     }
     if (!data)
@@ -159,13 +159,16 @@ void Session::trackRun()
                    + std::to_string(run->mons.size()) + " Pokémon, " + std::to_string(run->countFate(MonFate::Dead)) + " tot");
     for (const RunLogEntry& e : entries)
         Log::write(describeEntry(e, *data));
-    bool revived = false;
-    for (const std::string& id : revives)
-        if (tracker.revive(id, now))
+    bool revived = false;   // ein Tod von Hand zurückgenommen oder markiert
+    for (const auto& [id, dead] : fates)
+        if (dead ? tracker.markDead(id, now) : tracker.revive(id, now))
         {
             revived = true;
             Log::write(describeEntry(run->log.back(), *data));
         }
+        else
+            Log::write(std::string(dead ? "Als tot markieren" : "Tod zurücknehmen") + " ging nicht: " + id
+                       + " ist im Run unbekannt oder schon " + (dead ? "tot/verschwunden" : "lebendig"));
 
     if (!entries.empty() || revived || otherRun)
     {
@@ -205,7 +208,13 @@ std::shared_ptr<const RunState> Session::run() const
 void Session::reviveMon(const std::string& id)
 {
     std::lock_guard<std::mutex> lock(liveMutex);
-    reviveQueue.push_back(id);
+    fateQueue.emplace_back(id, false);
+}
+
+void Session::markDead(const std::string& id)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    fateQueue.emplace_back(id, true);
 }
 
 Session::Live Session::live() const
