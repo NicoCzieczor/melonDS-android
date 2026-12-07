@@ -2,4 +2,6 @@
 <!-- PokéHub Emu: eigene Texte (eigene Datei, damit die strings.xml von melonDS unverändert bleibt) -->
 <resources>
     <string name="input_pokehub" translatable="false">PokéHub</string>
+    <string name="pokehub_update_aborted" translatable="false">Update wurde nicht installiert. Starte die App neu, um es nochmal zu versuchen.</string>
+    <string name="pokehub_update_failed" translatable="false">Update konnte nicht installiert werden (Fehler %1$d). Starte die App neu, um es nochmal zu versuchen.</string>
 </resources>

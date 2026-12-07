@@ -13,19 +13,12 @@ import me.magnum.melonds.github.GitHubApi
 import me.magnum.melonds.github.PREF_KEY_GITHUB_CHECK_FOR_UPDATES
 import me.magnum.melonds.github.dtos.ReleaseDto
 import me.magnum.melonds.utils.PackageManagerCompat
-import java.util.Calendar
-import java.util.concurrent.TimeUnit
 import kotlin.time.Instant
 
 class GitHubProdUpdatesRepository(private val context: Context, private val api: GitHubApi, private val preferences: SharedPreferences) : UpdatesRepository {
     companion object {
         private const val APK_CONTENT_TYPE = "application/vnd.android.package-archive"
         private const val KEY_SKIP_VERSION = "github_updates_skip_version"
-        private const val KEY_LAST_UPDATE_CHECK = "github_updates_last_check"
-
-        // PokéHub: bei jedem App-Start prüfen (Upstream: alle 22 h) – höchstens alle 5 min, falls die Startseite
-        // mehrfach neu entsteht. GitHub erlaubt ohne Anmeldung 60 Abfragen pro Stunde.
-        private const val UPDATE_CHECK_DELAY_MINUTES = 5
     }
 
     override suspend fun checkNewUpdate(): Result<AppUpdate?> {
@@ -36,8 +29,6 @@ class GitHubProdUpdatesRepository(private val context: Context, private val api:
         return suspendRunCatching {
             api.getLatestRelease()
         }.suspendMapCatching { release ->
-            updateLastUpdateCheckTime()
-
             if (isReleaseNewUpdate(release) && !shouldSkipUpdate(release)) {
                 val apkBinary = release.assets.firstOrNull { it.contentType == APK_CONTENT_TYPE }
                 if (apkBinary != null) {
@@ -69,31 +60,12 @@ class GitHubProdUpdatesRepository(private val context: Context, private val api:
         // Do nothing
     }
 
+    // PokéHub: Prüft bei jedem App-Start (Upstream: höchstens alle 22 h). Das ViewModel der ROM-Liste fragt nur einmal
+    // pro Start (übersteht Drehen), GitHub erlaubt ohne Anmeldung 60 Abfragen pro Stunde. Ohne Sperre kommt ein
+    // abgebrochenes Update beim nächsten Start sofort wieder.
+    // Upstream gab bei ausgeschaltetem Schalter „Check for updates“ true zurück (prüfte trotzdem).
     private fun shouldCheckUpdates(): Boolean {
-        val updateCheckEnabled = preferences.getBoolean(PREF_KEY_GITHUB_CHECK_FOR_UPDATES, true)
-        if (!updateCheckEnabled) {
-            // PokéHub: Upstream gab hier true zurück → Schalter „Check for updates“ aus prüfte trotzdem
-            return false
-        }
-
-        val lastCheckUpdateTimestamp = preferences.getLong(KEY_LAST_UPDATE_CHECK, -1)
-        if (lastCheckUpdateTimestamp == (-1).toLong()) {
-            return true
-        }
-
-        val currentDate = Calendar.getInstance().time
-
-        val difference = currentDate.time - lastCheckUpdateTimestamp
-        val minutesDifference = TimeUnit.MINUTES.convert(difference, TimeUnit.MILLISECONDS)
-
-        return minutesDifference >= UPDATE_CHECK_DELAY_MINUTES
-    }
-
-    private fun updateLastUpdateCheckTime() {
-        val currentDate = Calendar.getInstance().time
-        preferences.edit {
-            putLong(KEY_LAST_UPDATE_CHECK, currentDate.time)
-        }
+        return preferences.getBoolean(PREF_KEY_GITHUB_CHECK_FOR_UPDATES, true)
     }
 
     private fun shouldSkipUpdate(releaseDto: ReleaseDto): Boolean {

@@ -11,6 +11,8 @@ import android.content.pm.PackageInstaller
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
@@ -67,7 +69,16 @@ class GitHubUpdateInstallManager(private val context: Context) : UpdateInstallMa
                         context.getSystemService<DownloadManager>()?.remove(downloadId)
                     }
                 }
-                else -> { /* no-op */ }
+                // PokéHub: Upstream blieb hier stumm – abgebrochene Installation (z. B. Zurück im Bestätigen-Dialog,
+                // passiert leicht nach dem Erlauben von „Unbekannte Apps“) sah aus wie Erfolg.
+                PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                    Toast.makeText(context, R.string.pokehub_update_aborted, Toast.LENGTH_LONG).show()
+                }
+                else -> {
+                    Log.w("PokeHub", "Update-Installation fehlgeschlagen: Status $status, " +
+                            intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+                    Toast.makeText(context, context.getString(R.string.pokehub_update_failed, status), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
