@@ -35,7 +35,7 @@ import me.magnum.melonds.pokehub.PokeHubNative
  * Vorlage: src/nuzlocke/desktop/qml/HomePage.qml im Desktop-Fork.
  */
 @Composable
-fun HomePage(entry: HubEntry, live: JsonObject?, run: JsonObject?, onOpen: (HubPage) -> Unit) {
+fun HomePage(entry: HubEntry, live: JsonObject?, run: JsonObject?, duo: JsonObject?, onOpen: (HubPage) -> Unit) {
     val data = live.obj("data")
     val state = live.str("state")
 
@@ -135,6 +135,23 @@ fun HomePage(entry: HubEntry, live: JsonObject?, run: JsonObject?, onOpen: (HubP
             }
             MenuRow(HubPage.RUN.icon, HubPage.RUN.title, runText, showDivider = true) { onOpen(HubPage.RUN) }
             MenuRow(HubPage.HISTORY.icon, HubPage.HISTORY.title, "Fänge, Tode und Entwicklungen dieses Runs.", showDivider = false) { onOpen(HubPage.HISTORY) }
+        }
+
+        SectionLabel("Soul Link")
+        MenuWindow {
+            // Duo: ohne Session kurze Erklärung, sonst mit wem und ob er da ist
+            val status = duo.obj("status")
+            val partner = duo.obj("partner")
+            val duoText = when {
+                duo.int("mySlot") == 0 -> "Mit deinem Partner verbinden – eure Teams live."
+                partner == null -> "Code " + status.str("code") + " · warte auf deinen Partner"
+                else -> "Mit " + partner.str("name").ifEmpty { "Partner" } + " · " + when {
+                    status.str("state") != "online" -> "keine Verbindung"
+                    status.bool("partnerOnline") -> "online"
+                    else -> "offline"
+                }
+            }
+            MenuRow(HubPage.DUO.icon, HubPage.DUO.title, duoText, showDivider = false) { onOpen(HubPage.DUO) }
         }
 
         SectionLabel("Nachschlagen")

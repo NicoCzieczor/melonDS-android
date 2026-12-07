@@ -161,6 +161,7 @@ dependencies {
     implementation(libs.hilt)
     implementation(libs.kotlin.serialization)
     implementation(libs.kotlinx.coroutines.rx)
+    implementation(libs.okhttp) // PokéHub: Duo (DuoTransport) – HTTP + WebSocket, gleiche Version wie rcheevos-api
     implementation(libs.picasso)
     implementation(libs.commons.compress)
     implementation(libs.xz)

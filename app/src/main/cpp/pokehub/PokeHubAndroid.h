@@ -65,4 +65,25 @@ void markDead(int instanceId, const std::string& key);
 // Spieldaten, args als JSON-Text. Ergebnis JSON (UTF-8), bei Fehler { error }. Beliebiger Thread.
 std::string viewJson(const std::string& name, const std::string& argsJson);
 
+// ── Duo (Phase 7c): core/duo_client, Netz macht Kotlin (DuoTransport, OkHttp) ──
+// Alle Eingaben kommen aus dem Duo-Thread von DuoTransport (Reihenfolge!), duoRevision/duoPageJson aus jedem Thread.
+
+// Takt (≈ 250 ms, Unix-ms): baut bei neuem Live- oder Run-Stand die eigene Seite neu (nur wenn die Spielzeit läuft)
+void duoTick(long long nowMs);
+// Was Kotlin tun soll, als JSON-Liste: { k: "http", id, method, url, headers: [[Name, Wert]], body } |
+// { k: "wsOpen", conn, url } | { k: "wsSend", conn, text } | { k: "wsClose", conn }
+std::string duoTakeRequests();
+void duoHttpDone(int id, int status, const std::string& body);   // status 0 = keine Antwort
+void duoWsOpened(int conn);
+void duoWsMessage(int conn, const std::string& text);
+void duoWsClosed(int conn);
+void duoCreate();
+void duoJoin(const std::string& code);
+void duoLeave();
+void duoClearError();
+// Steigt bei jeder sichtbaren Änderung (Status, Seiten, Partner-KP)
+uint64_t duoRevision();
+// Duo-Seite (views::duoPage) mit den gezeigten Spieldaten
+std::string duoPageJson();
+
 } // namespace pokehub

@@ -6,6 +6,7 @@
 
 #include "nuzlocke/core/catch_calc.h"
 #include "nuzlocke/core/damage_calc.h"
+#include "nuzlocke/core/duo_client.h"
 #include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/locator.h"
 #include "nuzlocke/core/pokedex.h"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 namespace nuzlocke {
 namespace views {
@@ -566,6 +568,119 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
     out["gone"] = gone;
     out["graves"] = std::move(graveList);
     out["goneList"] = std::move(goneList);
+    return out;
+}
+
+// ── Duo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Ein Pokémon einer Duo-Seite, Felder wie mon() – live = Werte aus dem Broadcast des Partners (oder nullptr)
+json duoMon(const GameData& d, const duo::Mon& m, const duo::LiveMon* live)
+{
+    const bool known = validSpecies(d, m.species);
+    const int form = d.formIndex(m.species, m.form);
+    const BattleData* b = d.battleData(m.species, form);
+    std::string sprite = std::to_string(m.species);
+    if (known && form >= 0)
+        sprite = d.species[m.species].forms[size_t(form)].sprite;
+
+    int hp = m.hp, maxHp = m.maxHp, status = m.status, level = m.level;
+    if (live)
+    {
+        hp = live->hp;
+        maxHp = live->maxHp;
+        status = live->status;
+        level = live->level;
+    }
+    const bool team = m.area == "team";
+    return {
+        {"key", m.key},
+        {"nick", m.egg ? std::string("EI") : m.nick.empty() ? speciesName(d, m.species) : m.nick},
+        {"species", m.species},
+        {"name", speciesName(d, m.species)},
+        {"form", form},
+        {"formName", known && form >= 0 ? d.species[m.species].forms[size_t(form)].de : std::string()},
+        {"sprite", m.egg ? std::string("egg") : sprite},
+        {"female", known && form < 0 && m.gender == 1 && d.species[m.species].femaleSprite},
+        {"egg", m.egg},
+        {"level", level},
+        {"hp", hp},
+        {"maxHp", maxHp},
+        {"fainted", team && !m.egg && maxHp > 0 && hp == 0},
+        {"gender", m.gender},
+        {"status", team ? statusLabel(uint32_t(status)) : std::string()},
+        {"shiny", m.shiny},
+        {"fromBattle", false},   // welches Pokémon gerade kämpft, steht nicht im Broadcast (nur „Kampf läuft“)
+        {"types", b ? typeList(b->types) : json::array()},
+        {"metLocation", placeName(d, m.met)},
+        {"eggLocation", placeName(d, m.eggMet)},
+        {"metLevel", m.metLevel},
+        {"metDate", dateText(m.metDate)},
+        {"ball", itemName(d, m.ball)},
+        {"ballKey", ballKey(d, m.ball)},
+        {"own", m.own},
+        {"dead", m.fate == "dead"},
+        {"deathLevel", m.deathLevel},
+    };
+}
+
+json duoSide(const GameData& d, const duo::Side& s, int slot, const duo::LiveTeam* live)
+{
+    std::map<std::string, const duo::LiveMon*> liveByKey;
+    if (live)
+        for (const duo::LiveMon& lm : live->party)
+            liveByKey[lm.key] = &lm;
+
+    std::vector<const duo::Mon*> team;
+    int boxed = 0, dead = 0, gone = 0;
+    for (const duo::Mon& m : s.mons)
+    {
+        if (m.area == "team")
+            team.push_back(&m);
+        else if (m.area == "box" || m.area == "daycare")
+            boxed++;
+        dead += m.fate == "dead";
+        gone += m.fate == "gone";
+    }
+    std::stable_sort(team.begin(), team.end(), [](const duo::Mon* a, const duo::Mon* b) { return a->slot < b->slot; });
+    json teamJson = json::array();
+    for (const duo::Mon* m : team)
+    {
+        const auto it = liveByKey.find(m->key);
+        teamJson.push_back(duoMon(d, *m, it != liveByKey.end() ? it->second : nullptr));
+    }
+    int badges = 0;
+    for (bool b : s.badges)
+        badges += b;
+    return {
+        {"slot", slot},
+        {"name", s.name},
+        {"tid", pad(s.tid, 5)},
+        {"badges", badges},
+        {"champion", s.champion},
+        {"playTime", playTimeText(s.playTime)},
+        {"live", live != nullptr},
+        {"battle", live && live->battle},
+        {"team", std::move(teamJson)},
+        {"boxed", boxed},
+        {"dead", dead},
+        {"gone", gone},
+    };
+}
+
+} // namespace
+
+json duoPage(const GameData& d, const json& status, const duo::Shared& shared, int mySlot, const duo::LiveTeam* partnerLive)
+{
+    json out = {{"status", status}, {"mySlot", mySlot}, {"me", nullptr}, {"partner", nullptr}};
+    if (mySlot != 1 && mySlot != 2)
+        return out;
+    const int other = 3 - mySlot;
+    if (const auto& me = shared.sides[size_t(mySlot - 1)])
+        out["me"] = duoSide(d, *me, mySlot, nullptr);
+    if (const auto& partner = shared.sides[size_t(other - 1)])
+        out["partner"] = duoSide(d, *partner, other, partnerLive);
     return out;
 }
 

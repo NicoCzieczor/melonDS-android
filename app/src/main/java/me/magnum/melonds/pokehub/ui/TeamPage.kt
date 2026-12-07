@@ -321,7 +321,7 @@ private fun NoData(state: String, live: JsonObject?) {
 // ── Kopf ──
 
 @Composable
-private fun LiveChip(lost: Boolean, inBattle: Boolean) {
+fun LiveChip(lost: Boolean, inBattle: Boolean) {
     val dot = if (lost) HubColors.muted else if (inBattle) BattleOrange else LiveGreen
     Row(
         modifier = Modifier
@@ -383,7 +383,7 @@ private fun CapBox(cap: JsonObject) {
 // ── Kachel wie im Team-Menü des Spiels ──
 
 @Composable
-private fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val fainted = mon.bool("fainted")
     val isDead = death != null
     val fromBattle = mon.bool("fromBattle")

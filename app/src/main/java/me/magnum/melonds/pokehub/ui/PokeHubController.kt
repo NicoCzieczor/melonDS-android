@@ -23,6 +23,7 @@ enum class HubPage(val title: String, @DrawableRes val icon: Int) {
     TYPES("Typen", R.drawable.pokehub_ic_types),
     CATCH("Fangrate", R.drawable.pokehub_ic_catch),
     DAMAGE("Schaden", R.drawable.pokehub_ic_damage),
+    DUO("Duo", R.drawable.pokehub_ic_duo),
 }
 
 /**
@@ -66,6 +67,9 @@ class PokeHubController {
 
     /** Protokoll für „Verlauf“ (PokeHubNative.runLogJson), älteste zuerst */
     var runLog by mutableStateOf<JsonArray?>(null)
+
+    /** Duo-Seite aus dem Kern (DuoNative.pageJson): { status, mySlot, me, partner }, null = noch nicht gelesen */
+    var duo by mutableStateOf<JsonObject?>(null)
 
     /**
      * Ein Textfeld in PokéHub hat den Fokus → Tasten einer echten Tastatur gehören dem Textfeld, nicht dem Spiel

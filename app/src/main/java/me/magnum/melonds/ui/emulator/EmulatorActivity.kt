@@ -75,6 +75,7 @@ import me.magnum.melonds.impl.layout.SecondaryDisplaySelector
 import me.magnum.melonds.impl.system.AppForegroundStateObserver
 import me.magnum.melonds.parcelables.RomInfoParcelable
 import me.magnum.melonds.parcelables.RomParcelable
+import me.magnum.melonds.pokehub.DuoTransport
 import me.magnum.melonds.pokehub.ui.PokeHubController
 import me.magnum.melonds.pokehub.ui.PokeHubOverlay
 import me.magnum.melonds.ui.cheats.CheatsActivity
@@ -306,6 +307,7 @@ class EmulatorActivity : AppCompatActivity() {
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(binding.root)
         setupFullscreen()
+        DuoTransport.start()   // PokéHub: Duo-Takt läuft, solange der Emulator offen ist (auch bei zugeklapptem PokéHub)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
             binding.textFps.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -1063,6 +1065,7 @@ class EmulatorActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        DuoTransport.stop()   // PokéHub: Duo-Verbindung sauber schließen
         emulatorMotionManager.stop()
         frameRenderCoordinator.stop()
         presentation?.dismiss()

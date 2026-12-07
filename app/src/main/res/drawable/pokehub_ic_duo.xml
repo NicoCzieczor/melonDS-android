@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PokéHub Emu: Duo / Soul Link – zwei verschlungene Ringe (Windows bekommt in 7e dasselbe als desktop/icons/duo.svg) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#57D2FF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3.5,12 A5,5 0 1 0 13.5,12 A5,5 0 1 0 3.5,12 Z M10.5,12 A5,5 0 1 0 20.5,12 A5,5 0 1 0 10.5,12 Z" />
+</vector>

@@ -5,9 +5,12 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include <android/log.h>
 
+#include "nuzlocke/core/duo_client.h"
+#include "nuzlocke/core/duo_state.h"
 #include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/games.h"
 #include "nuzlocke/core/hub_views.h"
@@ -52,6 +55,15 @@ std::string g_romSummary;                     // „bei 490 Pokémon die Fundort
 uint64_t g_romPrint = 0;
 bool g_useRom = true;                         // Standard „Aus dem Spiel“; Kotlin setzt beim Start die gespeicherte Wahl
 uint64_t g_dataRevision = 1;                  // steigt, wenn sich die gezeigten Daten ändern (Seiten rechnen neu)
+
+// Duo (Phase 7c): ein Client für die ganze App (eigener Mutex – Netz-Antworten sollen nie auf Seiten-JSON warten).
+// Die eigene Seite kommt aus Session 0 (melonDS Android hat nur eine Instanz).
+std::mutex g_duoMutex;                        // schützt alles darunter
+std::unique_ptr<nuzlocke::duo::Client> g_duo;
+uint64_t g_duoLiveSeen = 0, g_duoRunSeen = 0; // Live-/Run-Stand, aus dem die eigene Seite zuletzt gebaut wurde
+uint64_t g_duoPageRevision = 0;               // duoPageJson-Zwischenspeicher: Client-Revision …
+uint64_t g_duoPageDataRevision = 0;           // … und Daten-Revision, für die er gebaut wurde
+std::string g_duoPageJson;
 
 nuzlocke::Session* sessionFor(int id)
 {
@@ -121,6 +133,14 @@ void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir
         s.setRunDir(runs);   // erst der Ordner, dann die Daten (mit Daten fängt der Run an)
         if (data)
             s.setGameData(data);
+    }
+
+    {
+        // Duo: Anmeldung, Session und letzter Stand liegen in files/duo.json (privat, nur diese App)
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo)
+            g_duo = std::make_unique<nuzlocke::duo::Client>(nuzlocke::duo::ClientConfig{
+                nuzlocke::duo::HUB_SUPABASE_URL, nuzlocke::duo::HUB_SUPABASE_ANON_KEY, filesDir + "/duo.json"});
     }
 
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -407,6 +427,150 @@ std::string viewJson(const std::string& name, const std::string& argsJson)
         nuzlocke::Log::write("Ansicht " + name + " fehlgeschlagen: " + e.what());
         return dump(nlohmann::json{{"error", e.what()}});
     }
+}
+
+// ── Duo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+void duoTick(long long nowMs)
+{
+    // Eigene Seite neu bauen, wenn es einen neuen Live- oder Run-Stand gibt – nur aus der laufenden Spielstand-Kopie
+    // (Spielzeit läuft; nie der Ladepuffer auf dem Titelbild, der kann alte Boxen haben, CLAUDE.md 12)
+    nuzlocke::Session& session = g_sessions[0];
+    const uint64_t liveRev = session.liveRevision();
+    const uint64_t runRev = session.runRevision();
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo)
+            return;
+        if (liveRev == g_duoLiveSeen && runRev == g_duoRunSeen)
+        {
+            g_duo->tick(nowMs);
+            return;
+        }
+        g_duoLiveSeen = liveRev;
+        g_duoRunSeen = runRev;
+    }
+
+    std::shared_ptr<const nuzlocke::GameData> data;
+    std::string code;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        data = g_data;   // Original-Daten wie der Run-Worker (Seite enthält nur Nummern, keine Namen)
+        code = g_gameCode[0];
+    }
+    std::optional<nuzlocke::duo::Side> side;
+    bool battle = false;
+    const nuzlocke::Session::Live l = session.live();
+    if (data && l.save && l.status.state == nuzlocke::LiveState::Live && l.status.ticking
+        && nuzlocke::identifyGame(code).key == "platinum")
+    {
+        const nuzlocke::SaveContents contents =
+            nuzlocke::readSaveBlocks(*data, l.save->general.data(), l.save->storage.data());
+        side = nuzlocke::duo::buildSide(contents, session.run().get());
+        for (bool b : l.save->partyFromBattle)
+            battle = battle || b;
+    }
+
+    std::lock_guard<std::mutex> lock(g_duoMutex);
+    if (side)
+        g_duo->setMySide(*side, battle);
+    g_duo->tick(nowMs);
+}
+
+std::string duoTakeRequests()
+{
+    std::vector<nuzlocke::duo::Request> requests;
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (g_duo)
+            requests = g_duo->takeRequests();
+    }
+    nlohmann::json out = nlohmann::json::array();
+    for (const nuzlocke::duo::Request& r : requests)
+    {
+        using Kind = nuzlocke::duo::Request::Kind;
+        switch (r.kind)
+        {
+        case Kind::Http:
+            out.push_back({{"k", "http"}, {"id", r.id}, {"method", r.method}, {"url", r.url}, {"headers", r.headers}, {"body", r.body}});
+            break;
+        case Kind::WsOpen:
+            out.push_back({{"k", "wsOpen"}, {"conn", r.id}, {"url", r.url}});
+            break;
+        case Kind::WsSend:
+            out.push_back({{"k", "wsSend"}, {"conn", r.id}, {"text", r.body}});
+            break;
+        case Kind::WsClose:
+            out.push_back({{"k", "wsClose"}, {"conn", r.id}});
+            break;
+        }
+    }
+    return dump(out);
+}
+
+// Eingaben an den Client – alle gleich gebaut: sperren, weiterreichen
+#define POKEHUB_DUO_CALL(expr)                          \
+    do {                                                \
+        std::lock_guard<std::mutex> lock(g_duoMutex);   \
+        if (g_duo)                                      \
+            g_duo->expr;                                \
+    } while (false)
+
+void duoHttpDone(int id, int status, const std::string& body) { POKEHUB_DUO_CALL(httpDone(id, status, body)); }
+void duoWsOpened(int conn) { POKEHUB_DUO_CALL(wsOpened(conn)); }
+void duoWsMessage(int conn, const std::string& text) { POKEHUB_DUO_CALL(wsMessage(conn, text)); }
+void duoWsClosed(int conn) { POKEHUB_DUO_CALL(wsClosed(conn)); }
+void duoCreate() { POKEHUB_DUO_CALL(create()); }
+void duoJoin(const std::string& code) { POKEHUB_DUO_CALL(join(code)); }
+void duoLeave() { POKEHUB_DUO_CALL(leave()); }
+void duoClearError() { POKEHUB_DUO_CALL(clearError()); }
+
+#undef POKEHUB_DUO_CALL
+
+uint64_t duoRevision()
+{
+    std::lock_guard<std::mutex> lock(g_duoMutex);
+    return g_duo ? g_duo->revision() : 0;
+}
+
+std::string duoPageJson()
+{
+    std::shared_ptr<const nuzlocke::GameData> data;
+    uint64_t dataRev = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        data = shownDataLocked();
+        dataRev = g_dataRevision;
+    }
+    if (!data)
+        return "{}";
+
+    // Aus dem Client nur kopieren (unter dem Duo-Mutex), das JSON danach ohne Sperre bauen
+    nlohmann::json status;
+    nuzlocke::duo::Shared shared;
+    std::optional<nuzlocke::duo::LiveTeam> partnerLive;
+    int slot = 0;
+    uint64_t rev = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo)
+            return "{}";
+        rev = g_duo->revision();
+        if (rev == g_duoPageRevision && dataRev == g_duoPageDataRevision)
+            return g_duoPageJson;
+        status = g_duo->status();
+        slot = g_duo->inSession() ? g_duo->mySlot() : 0;
+        if (slot)
+            shared = g_duo->shared();
+        if (g_duo->partnerOnline())   // KP aus dem Broadcast nur, solange der Partner da ist
+            partnerLive = g_duo->partnerLive();
+    }
+    std::string json = dump(nuzlocke::views::duoPage(*data, status, shared, slot, partnerLive ? &*partnerLive : nullptr));
+    std::lock_guard<std::mutex> lock(g_duoMutex);
+    g_duoPageRevision = rev;
+    g_duoPageDataRevision = dataRev;
+    g_duoPageJson = json;
+    return json;
 }
 
 } // namespace pokehub

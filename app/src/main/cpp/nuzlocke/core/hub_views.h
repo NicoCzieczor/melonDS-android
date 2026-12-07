@@ -24,6 +24,7 @@ struct LiveSave;
 struct Pokemon;
 struct RunState;
 struct SaveContents;
+namespace duo { struct Shared; struct LiveTeam; }
 
 namespace views {
 
@@ -59,6 +60,18 @@ json runSummary(const GameData& d, const RunState* run, const SaveContents* live
 //   badges: [{ bit, earned }], caught, dead, gone, graves: [{ species, name, level, place, time }],
 //   goneList: [{ species, name, level }] }
 json runPage(const GameData& d, const RunState* run, const SaveContents* live);
+
+// ── Duo (Phase 7) ───────────────────────────────────────────────────────────────────────────────────────────────
+
+// Duo-Seite: { status (= duo::Client::status()), mySlot, me: Seite | null, partner: Seite | null }
+// Seite = { slot, name, tid, badges, champion, playTime, live, battle, team: [Pokémon], boxed, dead, gone }
+// Pokémon wie mon() (Felder für Kacheln und Steckbrief): key, nick, species, name, form, formName, sprite, female,
+// egg, level, hp, maxHp, fainted, gender, status, shiny, fromBattle, types, metLocation, eggLocation, metLevel,
+// metDate, ball, ballKey, own, dead, deathLevel. mySlot 0 (keine Session) → me/partner null.
+// partnerLive = KP/Status des Partners aus dem Broadcast (nur übergeben, solange er online ist): ersetzt die
+// gespeicherten Werte, live = true; battle = Partner kämpft. fromBattle ist hier immer false (der gespeicherte Stand
+// zieht alle ≤ 30 s nach – ein Vergleich damit würde flackern).
+json duoPage(const GameData& d, const json& status, const duo::Shared& shared, int mySlot, const duo::LiveTeam* partnerLive);
 
 // ── Nachschlagen (Typen, Pokédex, Fangrate, Schaden) ────────────────────────────────────────────────────────────
 

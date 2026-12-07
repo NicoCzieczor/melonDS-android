@@ -116,4 +116,78 @@ Java_me_magnum_melonds_pokehub_PokeHubNative_viewJsonBytes(JNIEnv* env, jobject 
     return toBytes(env, pokehub::viewJson(fromBytes(env, name), fromBytes(env, args)));
 }
 
+// ── Duo (Gegenstück: Kotlin DuoNative) ──
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_tick(JNIEnv* env, jobject thiz, jlong nowMs)
+{
+    pokehub::duoTick(nowMs);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_takeRequestsBytes(JNIEnv* env, jobject thiz)
+{
+    return toBytes(env, pokehub::duoTakeRequests());
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_httpDoneBytes(JNIEnv* env, jobject thiz, jint id, jint status, jbyteArray body)
+{
+    pokehub::duoHttpDone(id, status, fromBytes(env, body));
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_wsOpened(JNIEnv* env, jobject thiz, jint conn)
+{
+    pokehub::duoWsOpened(conn);
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_wsMessageBytes(JNIEnv* env, jobject thiz, jint conn, jbyteArray text)
+{
+    pokehub::duoWsMessage(conn, fromBytes(env, text));
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_wsClosed(JNIEnv* env, jobject thiz, jint conn)
+{
+    pokehub::duoWsClosed(conn);
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_createNative(JNIEnv* env, jobject thiz)
+{
+    pokehub::duoCreate();
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_joinBytes(JNIEnv* env, jobject thiz, jbyteArray code)
+{
+    pokehub::duoJoin(fromBytes(env, code));
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_leaveNative(JNIEnv* env, jobject thiz)
+{
+    pokehub::duoLeave();
+}
+
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_clearErrorNative(JNIEnv* env, jobject thiz)
+{
+    pokehub::duoClearError();
+}
+
+JNIEXPORT jlong JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_revision(JNIEnv* env, jobject thiz)
+{
+    return jlong(pokehub::duoRevision());
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_pageJsonBytes(JNIEnv* env, jobject thiz)
+{
+    return toBytes(env, pokehub::duoPageJson());
+}
+
 }

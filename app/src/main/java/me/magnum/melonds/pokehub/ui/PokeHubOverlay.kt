@@ -59,6 +59,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import me.magnum.melonds.R
+import me.magnum.melonds.pokehub.DuoNative
 import me.magnum.melonds.pokehub.PokeHubNative
 import java.io.File
 
@@ -131,7 +132,7 @@ fun PokeHubOverlay(controller: PokeHubController) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                 Box(modifier = Modifier.widthIn(max = 600.dp)) {
                                     when (shown.page) {
-                                        HubPage.HOME -> HomePage(shown, controller.live, controller.run, onOpen = controller::open)
+                                        HubPage.HOME -> HomePage(shown, controller.live, controller.run, controller.duo, onOpen = controller::open)
                                         HubPage.TEAM -> TeamPage(shown, controller)
                                         HubPage.RUN -> RunPage(shown, controller)
                                         HubPage.HISTORY -> HistoryPage(shown, controller)
@@ -140,6 +141,7 @@ fun PokeHubOverlay(controller: PokeHubController) {
                                         HubPage.POKEMON -> PokemonPage(shown, onOpenSpecies = { controller.open(HubPage.POKEMON, it) })
                                         HubPage.CATCH -> CatchPage(shown)
                                         HubPage.DAMAGE -> DamagePage(shown)
+                                        HubPage.DUO -> DuoPage(shown, controller)
                                     }
                                 }
                             }
@@ -165,7 +167,18 @@ private fun LivePolling(controller: PokeHubController) {
         var seenLive = Long.MIN_VALUE   // beim Öffnen immer einmal lesen
         var seenRun = Long.MIN_VALUE
         var seenData = Long.MIN_VALUE   // andere Daten (ROM/Original) → alles neu, Namen im Protokoll inklusive
+        var seenDuo = Long.MIN_VALUE
+        var seenDuoData = Long.MIN_VALUE
         while (isActive) {
+            // Duo: Status, beide Seiten, KP des Partners (eigene Revision im Duo-Client)
+            val duoRevision = DuoNative.revision()
+            val duoData = PokeHubNative.dataRevision()
+            if (duoRevision != seenDuo || duoData != seenDuoData) {
+                seenDuo = duoRevision
+                seenDuoData = duoData
+                withContext(Dispatchers.Default) { parseObject(DuoNative.pageJson()) }?.let { controller.duo = it }
+            }
+
             val liveRevision = PokeHubNative.liveRevision()
             val runRevision = PokeHubNative.runRevision()
             val dataRevision = PokeHubNative.dataRevision()
