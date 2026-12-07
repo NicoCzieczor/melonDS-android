@@ -37,10 +37,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +68,14 @@ import me.magnum.melonds.pokehub.PokeHubNative
  */
 @Composable
 fun PokeHubOverlay(controller: PokeHubController) {
+    // Bildschirmtastatur weg, sobald PokéHub zugeht oder die Seite wechselt (sonst bliebe sie über dem Spiel stehen)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(controller.isOpen, controller.stack.size) {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
+
     AnimatedVisibility(
         visible = controller.isOpen,
         enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 16 },
@@ -82,6 +93,7 @@ fun PokeHubOverlay(controller: PokeHubController) {
                 LocalHubTypes provides remember(types) { parseTypes(types) },
                 LocalTypeSheet provides typeSheet,
                 LocalHubInfo provides HubInfo(data.str("gameName"), data.str("label")),
+                LocalHubController provides controller,
             ) {
                 Box(
                     modifier = Modifier
@@ -99,7 +111,7 @@ fun PokeHubOverlay(controller: PokeHubController) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         val top = controller.stack.last()
                         HubTopBar(
-                            title = top.page.title,
+                            title = top.title,
                             canGoBack = controller.stack.size > 1,
                             onBack = controller::back,
                             onClose = controller::close,
@@ -120,6 +132,8 @@ fun PokeHubOverlay(controller: PokeHubController) {
                                     when (shown.page) {
                                         HubPage.HOME -> HomePage(shown, controller.live, onOpen = controller::open)
                                         HubPage.TYPES -> TypesPage(shown)
+                                        HubPage.POKEDEX -> PokedexPage(shown, onOpen = { controller.open(HubPage.POKEMON, it) })
+                                        HubPage.POKEMON -> PokemonPage(shown, onOpenSpecies = { controller.open(HubPage.POKEMON, it) })
                                         else -> PlaceholderPage(shown.page, controller)
                                     }
                                 }
@@ -221,3 +235,6 @@ private fun PlaceholderPage(page: HubPage, controller: PokeHubController) {
  * Tippen im Spiel drücken. Controller-Tasten gehen weiter ans Spiel.
  */
 fun Modifier.hubTextInput(controller: PokeHubController): Modifier = onFocusChanged { controller.textInputFocused = it.isFocused }
+
+/** Der Controller für Bausteine tief in den Seiten (Suchfeld → [hubTextInput]) */
+val LocalHubController = staticCompositionLocalOf<PokeHubController?> { null }

@@ -17,6 +17,7 @@ enum class HubPage(val title: String, @DrawableRes val icon: Int, val step: Stri
     RUN("Run", R.drawable.pokehub_ic_run, "6g"),
     HISTORY("Verlauf", R.drawable.pokehub_ic_history, "6g"),
     POKEDEX("Pokédex", R.drawable.pokehub_ic_pokedex, "6f"),
+    POKEMON("", R.drawable.pokehub_ic_pokedex, "6f"),     // Detailseite, Titel = Name des Pokémon
     TYPES("Typen", R.drawable.pokehub_ic_types, "6f"),
     CATCH("Fangrate", R.drawable.pokehub_ic_catch, "6f"),
     DAMAGE("Schaden", R.drawable.pokehub_ic_damage, "6f"),
@@ -27,8 +28,11 @@ enum class HubPage(val title: String, @DrawableRes val icon: Int, val step: Stri
  * auch wenn PokéHub zwischendurch geschlossen wird (wie die Seiten im Windows-Fenster, das nur versteckt wird).
  * Zurück (Seite vom Stapel) wirft den Zustand weg.
  */
-class HubEntry(val page: HubPage) {
+class HubEntry(val page: HubPage, val arg: Int = 0) {
     private val states = HashMap<String, Any>()
+
+    /** Titel in der Kopfzeile – Seiten mit wechselndem Titel (Pokémon-Seite: Name) setzen ihn selbst */
+    var title by mutableStateOf(page.title)
 
     /** Zustand der Seite: beim ersten Aufruf mit [create] angelegt, danach immer derselbe. Nur aus dem UI-Thread. */
     @Suppress("UNCHECKED_CAST")
@@ -78,9 +82,12 @@ class PokeHubController {
         buttonHeld = false
     }
 
-    fun open(page: HubPage) {
-        if (page != HubPage.HOME)
-            stack.add(HubEntry(page))
+    /** Seite öffnen; [arg] = Parameter der Seite (Pokémon-Seite: Nationaldex-Nr.) */
+    fun open(page: HubPage, arg: Int = 0) {
+        if (page != HubPage.HOME) {
+            stack.add(HubEntry(page, arg))
+            textInputFocused = false
+        }
     }
 
     /** Zurück-Geste / Pfeil: eine Seite zurück, auf der Startseite zurück zum Spiel */

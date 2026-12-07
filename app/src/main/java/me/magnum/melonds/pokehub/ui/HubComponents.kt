@@ -163,22 +163,35 @@ fun HubCard(
             .padding(HubDims.pad),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (kicker.isNotEmpty()) {
-            Text(
-                text = kicker.uppercase(),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
-                color = HubColors.accent,
-            )
-        }
-        if (heading.isNotEmpty() || sub.isNotEmpty()) {
-            // Titel und Untertitel stehen enger zusammen (QML: topMargin -10)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (heading.isNotEmpty())
-                    Text(text = heading, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = HubColors.text)
-                if (sub.isNotEmpty())
-                    Text(text = sub, fontSize = 12.sp, color = HubColors.muted)
+        if (kicker.isNotEmpty() || heading.isNotEmpty() || sub.isNotEmpty()) {
+            // Kopf: Untertitel steht eng unter Kicker bzw. Titel (QML: topMargin -10), Titel 12 dp unter dem Kicker
+            Column {
+                if (kicker.isNotEmpty()) {
+                    Text(
+                        text = kicker.uppercase(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.2.sp,
+                        color = HubColors.accent,
+                    )
+                }
+                if (heading.isNotEmpty()) {
+                    Text(
+                        text = heading,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = HubColors.text,
+                        modifier = Modifier.padding(top = if (kicker.isNotEmpty()) 12.dp else 0.dp),
+                    )
+                }
+                if (sub.isNotEmpty()) {
+                    Text(
+                        text = sub,
+                        fontSize = 12.sp,
+                        color = HubColors.muted,
+                        modifier = Modifier.padding(top = if (kicker.isNotEmpty() || heading.isNotEmpty()) 2.dp else 0.dp),
+                    )
+                }
             }
         }
         content()
