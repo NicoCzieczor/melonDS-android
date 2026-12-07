@@ -154,4 +154,30 @@ std::string liveJson(int instanceId)
     return json;
 }
 
+std::string viewJson(const std::string& name, const std::string& argsJson)
+{
+    std::shared_ptr<const nuzlocke::GameData> data;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        data = g_data;   // Kopie des shared_ptr: Daten bleiben gültig, auch wenn setup() sie gleichzeitig ersetzt
+    }
+    if (!data)
+        return R"({"error":"Spieldaten noch nicht geladen"})";
+
+    // Kaputtes JSON (sollte nie vorkommen) → leere Argumente statt Ausnahme
+    nlohmann::json args = nlohmann::json::parse(argsJson, nullptr, false);
+    if (args.is_discarded() || !args.is_object())
+        args = nlohmann::json::object();
+
+    try
+    {
+        return nuzlocke::views::call(*data, name, args).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+    catch (const std::exception& e)
+    {
+        nuzlocke::Log::write("Ansicht " + name + " fehlgeschlagen: " + e.what());
+        return nlohmann::json{{"error", e.what()}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+}
+
 } // namespace pokehub

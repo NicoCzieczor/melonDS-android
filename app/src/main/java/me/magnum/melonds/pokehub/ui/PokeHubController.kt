@@ -2,6 +2,7 @@ package me.magnum.melonds.pokehub.ui
 
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,21 @@ enum class HubPage(val title: String, @DrawableRes val icon: Int, val step: Stri
 }
 
 /**
+ * Eine geöffnete Seite im Stapel. Hält den Zustand der Seite (Auswahl, Scroll-Lage), solange sie im Stapel liegt –
+ * auch wenn PokéHub zwischendurch geschlossen wird (wie die Seiten im Windows-Fenster, das nur versteckt wird).
+ * Zurück (Seite vom Stapel) wirft den Zustand weg.
+ */
+class HubEntry(val page: HubPage) {
+    private val states = HashMap<String, Any>()
+
+    /** Zustand der Seite: beim ersten Aufruf mit [create] angelegt, danach immer derselbe. Nur aus dem UI-Thread. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> state(key: String, create: () -> T): T = states.getOrPut(key, create) as T
+
+    val scroll: ScrollState get() = state("scroll") { ScrollState(0) }
+}
+
+/**
  * PokéHub Emu: Zustand der PokéHub-Seiten in der EmulatorActivity (offen/zu, Seitenstapel, letzter Live-Stand).
  * Lebt so lange wie die Activity – Schließen und wieder Öffnen landet auf derselben Seite (wie das Windows-Fenster).
  * Nur aus dem UI-Thread benutzen.
@@ -31,10 +47,16 @@ class PokeHubController {
         private set
 
     /** Seitenstapel, unten immer die Startseite */
-    val stack = mutableStateListOf(HubPage.HOME)
+    val stack = mutableStateListOf(HubEntry(HubPage.HOME))
 
     /** Letzter Live-Stand aus dem Kern (PokeHubNative.liveJson), null = noch nicht gelesen */
     var live by mutableStateOf<JsonObject?>(null)
+
+    /**
+     * Ein Textfeld in PokéHub hat den Fokus → Tasten einer echten Tastatur gehören dem Textfeld, nicht dem Spiel
+     * (EmulatorActivity.dispatchKeyEvent). Controller-Tasten gehen weiter ans Spiel.
+     */
+    var textInputFocused by mutableStateOf(false)
 
     private var buttonHeld = false
     private var buttonPressedAt = 0L
@@ -49,7 +71,7 @@ class PokeHubController {
             return
         buttonHeld = true
         buttonPressedAt = now
-        isOpen = !isOpen
+        if (isOpen) close() else isOpen = true
     }
 
     fun onButtonReleased() {
@@ -58,18 +80,21 @@ class PokeHubController {
 
     fun open(page: HubPage) {
         if (page != HubPage.HOME)
-            stack.add(page)
+            stack.add(HubEntry(page))
     }
 
     /** Zurück-Geste / Pfeil: eine Seite zurück, auf der Startseite zurück zum Spiel */
     fun back() {
-        if (stack.size > 1)
+        if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
-        else
+            textInputFocused = false
+        } else {
             close()
+        }
     }
 
     fun close() {
         isOpen = false
+        textInputFocused = false
     }
 }

@@ -35,4 +35,8 @@ uint64_t liveRevision(int instanceId);
 // plus game: { code, key, name } (geladene ROM) und data: { gameName, label } (Daten der Seiten).
 std::string liveJson(int instanceId);
 
+// Nachschlage-Ansichten (Typen, Pokédex, Fangrate, Schaden): core/hub_views views::call(name, args) mit den
+// Spieldaten, args als JSON-Text. Ergebnis JSON (UTF-8), bei Fehler { error }. Beliebiger Thread.
+std::string viewJson(const std::string& name, const std::string& argsJson);
+
 } // namespace pokehub

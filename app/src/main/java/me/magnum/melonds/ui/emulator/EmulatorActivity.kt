@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.view.Display
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -904,7 +905,11 @@ class EmulatorActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!activeOverlays.hasActiveOverlays() && nativeInputListener.onKeyEvent(event))
+        // PokéHub: Tippt man in ein PokéHub-Textfeld, gehören die Tasten einer echten Tastatur dem Textfeld und nicht
+        // dem Spiel. Controller-Tasten gehen weiter ans Spiel (PokéHub pausiert nie).
+        val typingInPokeHub = pokeHub.isOpen && pokeHub.textInputFocused &&
+            !event.isFromSource(InputDevice.SOURCE_GAMEPAD) && !event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+        if (!typingInPokeHub && !activeOverlays.hasActiveOverlays() && nativeInputListener.onKeyEvent(event))
             return true
 
         return super.dispatchKeyEvent(event)

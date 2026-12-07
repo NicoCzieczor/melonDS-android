@@ -31,6 +31,7 @@ import androidx.compose.material.IconButton
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,43 +74,54 @@ fun PokeHubOverlay(controller: PokeHubController) {
             BackHandler(enabled = controller.isOpen) { controller.back() }
             LivePolling(controller)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(HubColors.bg)
-                    // Jede Berührung landet hier und nie bei den Bildschirmtasten darunter: Die ComposeView reicht eine
-                    // Berührung nur weiter, wenn kein pointerInput sie bekommen hat.
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) awaitPointerEvent()
-                        }
-                    }
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            // Einmal geladen, für alle Seiten: Typen (Namen) und die Typ-Grafik
+            val types by rememberView("types")
+            val typeSheet by rememberTypeSheet()
+            val data = controller.live.obj("data")
+            CompositionLocalProvider(
+                LocalHubTypes provides remember(types) { parseTypes(types) },
+                LocalTypeSheet provides typeSheet,
+                LocalHubInfo provides HubInfo(data.str("gameName"), data.str("label")),
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    val page = controller.stack.last()
-                    HubTopBar(
-                        title = page.title,
-                        canGoBack = controller.stack.size > 1,
-                        onBack = controller::back,
-                        onClose = controller::close,
-                    )
-                    AnimatedContent(
-                        targetState = controller.stack.size to page,
-                        transitionSpec = {
-                            // vorwärts: neue Seite kommt von rechts, zurück: von links
-                            val forward = targetState.first >= initialState.first
-                            (slideInHorizontally(tween(200)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(200)))
-                                .togetherWith(slideOutHorizontally(tween(200)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(150)))
-                        },
-                        label = "PokeHubPage",
-                    ) { (_, shown) ->
-                        // Seiten sind fürs Hochformat gebaut: im Querformat/Tablet höchstens handybreit, mittig
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                            Box(modifier = Modifier.widthIn(max = 600.dp)) {
-                                when (shown) {
-                                    HubPage.HOME -> HomePage(controller.live, onOpen = controller::open)
-                                    else -> PlaceholderPage(shown)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(HubColors.bg)
+                        // Jede Berührung landet hier und nie bei den Bildschirmtasten darunter: Die ComposeView reicht eine
+                        // Berührung nur weiter, wenn kein pointerInput sie bekommen hat.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent()
+                            }
+                        }
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        val top = controller.stack.last()
+                        HubTopBar(
+                            title = top.page.title,
+                            canGoBack = controller.stack.size > 1,
+                            onBack = controller::back,
+                            onClose = controller::close,
+                        )
+                        AnimatedContent(
+                            targetState = controller.stack.size to top,
+                            transitionSpec = {
+                                // vorwärts: neue Seite kommt von rechts, zurück: von links
+                                val forward = targetState.first >= initialState.first
+                                (slideInHorizontally(tween(200)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(200)))
+                                    .togetherWith(slideOutHorizontally(tween(200)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(150)))
+                            },
+                            label = "PokeHubPage",
+                        ) { (_, shown) ->
+                            // Seiten sind fürs Hochformat gebaut: im Querformat/Tablet höchstens handybreit, mittig
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                Box(modifier = Modifier.widthIn(max = 600.dp)) {
+                                    when (shown.page) {
+                                        HubPage.HOME -> HomePage(shown, controller.live, onOpen = controller::open)
+                                        HubPage.TYPES -> TypesPage(shown)
+                                        else -> PlaceholderPage(shown.page, controller)
+                                    }
                                 }
                             }
                         }
@@ -174,7 +187,7 @@ private fun HubTopBar(title: String, canGoBack: Boolean, onBack: () -> Unit, onC
 
 /** Platzhalter für Seiten, die erst in 6f/6g kommen. Mit Textfeld: prüft, dass Tippen das Spiel nicht stört. */
 @Composable
-private fun PlaceholderPage(page: HubPage) {
+private fun PlaceholderPage(page: HubPage, controller: PokeHubController) {
     var text by remember { mutableStateOf("") }
     Box(modifier = Modifier.fillMaxSize().padding(horizontal = HubDims.pad * 2), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(HubDims.gap)) {
@@ -192,9 +205,19 @@ private fun PlaceholderPage(page: HubPage) {
                 onValueChange = { text = it },
                 placeholder = { Text("Tipp-Test: hier schreiben") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = HubDims.gap),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = HubDims.gap)
+                    .hubTextInput(controller),
             )
             Spacer(Modifier.size(1.dp))
         }
     }
 }
+
+/**
+ * Für jedes Textfeld in PokéHub: meldet dem Controller, ob es den Fokus hat. Solange, bekommt das Spiel keine Tasten
+ * einer echten Tastatur (EmulatorActivity.dispatchKeyEvent) – sonst würde z. B. eine auf „A“ gelegte Taste beim
+ * Tippen im Spiel drücken. Controller-Tasten gehen weiter ans Spiel.
+ */
+fun Modifier.hubTextInput(controller: PokeHubController): Modifier = onFocusChanged { controller.textInputFocused = it.isFocused }

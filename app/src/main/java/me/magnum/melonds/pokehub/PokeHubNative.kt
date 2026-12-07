@@ -33,6 +33,14 @@ object PokeHubNative {
     /** Live-Stand als JSON (core/hub_views views::live): state, trainer, party, daycare, boxNames …, dazu game und data. */
     fun liveJson(): String = String(liveJsonBytes(), Charsets.UTF_8)
 
+    /**
+     * Nachschlage-Ansicht aus dem Kern (core/hub_views views::call): [name] z. B. "types", "defenseProfile",
+     * [argsJson] die Parameter als JSON-Objekt. Antwort JSON, bei Fehler { error }. Rechnet im aufrufenden Thread.
+     */
+    fun viewJson(name: String, argsJson: String = "{}"): String =
+        String(viewJsonBytes(name.toByteArray(Charsets.UTF_8), argsJson.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+
     private external fun setup(gameDataJson: ByteArray, filesDir: String)
     private external fun liveJsonBytes(): ByteArray
+    private external fun viewJsonBytes(name: ByteArray, argsJson: ByteArray): ByteArray
 }

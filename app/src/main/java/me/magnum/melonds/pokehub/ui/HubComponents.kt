@@ -25,7 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,6 +139,62 @@ fun IconCircle(@DrawableRes icon: Int, size: androidx.compose.ui.unit.Dp, iconSi
             modifier = Modifier.size(iconSize),
         )
     }
+}
+
+/**
+ * Karte wie im Hub (.card, QML Card): leichter Verlauf, feiner Rand. [kicker] = kleine Überschrift in Akzentfarbe,
+ * [heading]/[sub] = Titel mit Untertitel. Inhalt untereinander mit 12 dp Abstand.
+ */
+@Composable
+fun HubCard(
+    modifier: Modifier = Modifier,
+    kicker: String = "",
+    heading: String = "",
+    sub: String = "",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(HubDims.radius)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(HubColors.cardTop, HubColors.cardBottom)))
+            .border(1.dp, HubColors.line, shape)
+            .padding(HubDims.pad),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (kicker.isNotEmpty()) {
+            Text(
+                text = kicker.uppercase(),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.2.sp,
+                color = HubColors.accent,
+            )
+        }
+        if (heading.isNotEmpty() || sub.isNotEmpty()) {
+            // Titel und Untertitel stehen enger zusammen (QML: topMargin -10)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (heading.isNotEmpty())
+                    Text(text = heading, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = HubColors.text)
+                if (sub.isNotEmpty())
+                    Text(text = sub, fontSize = 12.sp, color = HubColors.muted)
+            }
+        }
+        content()
+    }
+}
+
+/** Gestrichelter Rand (QML ShapePath DashLine, Muster 4/3) */
+fun Modifier.dashedBorder(color: Color, radius: Dp, width: Dp = 1.dp): Modifier = drawBehind {
+    val w = width.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(w / 2, w / 2),
+        size = Size(size.width - w, size.height - w),
+        cornerRadius = CornerRadius(radius.toPx()),
+        style = Stroke(width = w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+    )
 }
 
 /** Abschnitts-Überschrift („MEIN SPIEL“) */

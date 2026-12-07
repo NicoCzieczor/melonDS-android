@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
@@ -29,14 +28,14 @@ import kotlinx.serialization.json.JsonObject
  * Vorlage: src/nuzlocke/desktop/qml/HomePage.qml im Desktop-Fork.
  */
 @Composable
-fun HomePage(live: JsonObject?, onOpen: (HubPage) -> Unit) {
+fun HomePage(entry: HubEntry, live: JsonObject?, onOpen: (HubPage) -> Unit) {
     val data = live.obj("data")
     val state = live.str("state")
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(entry.scroll)
             .padding(HubDims.pad),
         verticalArrangement = Arrangement.spacedBy(HubDims.gap),
     ) {
