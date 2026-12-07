@@ -503,7 +503,7 @@ private fun BoxCell(mon: JsonObject?, onClick: () -> Unit, modifier: Modifier = 
  * [scale] 2 = Team-Kachel, 1 = Box (etwas größerer Kasten, damit am Handy 3× passt).
  */
 @Composable
-private fun MonIcon(mon: JsonObject, scale: Int, modifier: Modifier = Modifier, grey: Boolean = false) {
+fun MonIcon(mon: JsonObject, scale: Int, modifier: Modifier = Modifier, grey: Boolean = false) {
     val species = mon.int("species").toString()
     val id = mon.str("sprite").ifEmpty { species }
     val width = if (scale >= 2) 80.dp else 48.dp

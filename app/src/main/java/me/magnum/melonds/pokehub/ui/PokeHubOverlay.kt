@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,32 +21,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
+import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,11 +52,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import me.magnum.melonds.R
 import me.magnum.melonds.pokehub.PokeHubNative
+import java.io.File
 
 /**
  * PokéHub Emu: die PokéHub-Seiten als Vollbild über dem Spiel (Nico, 07.12.2026). Das Spiel läuft darunter weiter:
@@ -133,12 +133,13 @@ fun PokeHubOverlay(controller: PokeHubController) {
                                     when (shown.page) {
                                         HubPage.HOME -> HomePage(shown, controller.live, controller.run, onOpen = controller::open)
                                         HubPage.TEAM -> TeamPage(shown, controller)
+                                        HubPage.RUN -> RunPage(shown, controller)
+                                        HubPage.HISTORY -> HistoryPage(shown, controller)
                                         HubPage.TYPES -> TypesPage(shown)
                                         HubPage.POKEDEX -> PokedexPage(shown, onOpen = { controller.open(HubPage.POKEMON, it) })
                                         HubPage.POKEMON -> PokemonPage(shown, onOpenSpecies = { controller.open(HubPage.POKEMON, it) })
                                         HubPage.CATCH -> CatchPage(shown)
                                         HubPage.DAMAGE -> DamagePage(shown)
-                                        else -> PlaceholderPage(shown.page, controller)
                                     }
                                 }
                             }
@@ -156,7 +157,11 @@ fun PokeHubOverlay(controller: PokeHubController) {
  */
 @Composable
 private fun LivePolling(controller: PokeHubController) {
+    val context = LocalContext.current
     LaunchedEffect(Unit) {
+        // Nur Dev-App: Vorschau-Datei für die Run-Seite (wie previewRunPage am Desktop), siehe withRunPreview
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val previewFile = File(context.filesDir, "preview-run.json")
         var seenLive = Long.MIN_VALUE   // beim Öffnen immer einmal lesen
         var seenRun = Long.MIN_VALUE
         while (isActive) {
@@ -169,7 +174,7 @@ private fun LivePolling(controller: PokeHubController) {
                 val (live, run, log) = withContext(Dispatchers.Default) {
                     Triple(
                         parseObject(PokeHubNative.liveJson()),
-                        parseObject(PokeHubNative.runJson()),
+                        parseObject(PokeHubNative.runJson())?.let { if (debuggable) withRunPreview(it, previewFile) else it },
                         if (logToo) runCatching { Json.parseToJsonElement(PokeHubNative.runLogJson()).jsonArray }.getOrNull() else null,
                     )
                 }
@@ -188,6 +193,26 @@ private fun LivePolling(controller: PokeHubController) {
 }
 
 private fun parseObject(text: String): JsonObject? = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+
+/**
+ * Nur zum Prüfen der Run-Seite ohne passenden Spielstand (alle Test-Stände haben den Champ-Titel): Liegt in der
+ * Dev-App `files/preview-run.json`, überschreiben deren Felder die der Run-Seite (wie previewRunPage am Desktop),
+ * z. B. {"next":22,"capLevel":53,"hasRun":true}. "doneUpTo": N setzt zusätzlich Kämpfe 0 … N-1 auf geschafft, den
+ * Rest auf offen (früher Spielstand). Hinlegen per adb (run-as), danach wieder löschen.
+ */
+private fun withRunPreview(run: JsonObject, file: File): JsonObject {
+    val preview = runCatching { if (file.exists()) parseObject(file.readText()) else null }.getOrNull() ?: return run
+    val page = (run["page"] as? JsonObject).orEmpty()
+    var merged = page + preview
+    val upTo = (preview["doneUpTo"] as? JsonPrimitive)?.intOrNull
+    if (upTo != null) {
+        val fights = (page["fights"] as? JsonArray).orEmpty().mapIndexed { i, f ->
+            JsonObject((f as? JsonObject).orEmpty() + ("done" to JsonPrimitive(i < upTo)))
+        }
+        merged = merged + ("fights" to JsonArray(fights)) + ("doneCount" to JsonPrimitive(upTo))
+    }
+    return JsonObject(run + ("page" to JsonObject(merged)))
+}
 
 /** Kopfzeile: Zurück (nur auf Unterseiten), Titel, ✕ = zurück zum Spiel. Startseite: verschmilzt mit dem Hintergrund. */
 @Composable
@@ -218,36 +243,6 @@ private fun HubTopBar(title: String, canGoBack: Boolean, onBack: () -> Unit, onC
         )
         IconButton(onClick = onClose) {
             Icon(painterResource(R.drawable.pokehub_ic_close), contentDescription = "Zurück zum Spiel", tint = HubColors.muted)
-        }
-    }
-}
-
-/** Platzhalter für Seiten, die erst in 6f/6g kommen. Mit Textfeld: prüft, dass Tippen das Spiel nicht stört. */
-@Composable
-private fun PlaceholderPage(page: HubPage, controller: PokeHubController) {
-    var text by remember { mutableStateOf("") }
-    Box(modifier = Modifier.fillMaxSize().padding(horizontal = HubDims.pad * 2), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(HubDims.gap)) {
-            IconCircle(icon = page.icon, size = 72.dp, iconSize = 36.dp, base = HubColors.bg)
-            Text(text = page.title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = HubColors.text)
-            Text(
-                text = "Diese Seite kommt in Schritt ${page.step}.",
-                fontSize = 14.sp,
-                color = HubColors.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("Tipp-Test: hier schreiben") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = HubDims.gap)
-                    .hubTextInput(controller),
-            )
-            Spacer(Modifier.size(1.dp))
         }
     }
 }

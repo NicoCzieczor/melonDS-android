@@ -12,17 +12,17 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import me.magnum.melonds.R
 
-/** Seiten von PokéHub. [step] = Ausbaustufe, in der die Seite kommt (nur für den Platzhalter). */
-enum class HubPage(val title: String, @DrawableRes val icon: Int, val step: String) {
-    HOME("", R.drawable.pokehub_ic_catch, ""),
-    TEAM("Team", R.drawable.pokehub_ic_team, "6g"),
-    RUN("Run", R.drawable.pokehub_ic_run, "6g"),
-    HISTORY("Verlauf", R.drawable.pokehub_ic_history, "6g"),
-    POKEDEX("Pokédex", R.drawable.pokehub_ic_pokedex, "6f"),
-    POKEMON("", R.drawable.pokehub_ic_pokedex, "6f"),     // Detailseite, Titel = Name des Pokémon
-    TYPES("Typen", R.drawable.pokehub_ic_types, "6f"),
-    CATCH("Fangrate", R.drawable.pokehub_ic_catch, "6f"),
-    DAMAGE("Schaden", R.drawable.pokehub_ic_damage, "6f"),
+/** Seiten von PokéHub (Titel in der Kopfzeile, Symbol auf der Startseite) */
+enum class HubPage(val title: String, @DrawableRes val icon: Int) {
+    HOME("", R.drawable.pokehub_ic_catch),
+    TEAM("Team", R.drawable.pokehub_ic_team),
+    RUN("Run", R.drawable.pokehub_ic_run),
+    HISTORY("Verlauf", R.drawable.pokehub_ic_history),
+    POKEDEX("Pokédex", R.drawable.pokehub_ic_pokedex),
+    POKEMON("", R.drawable.pokehub_ic_pokedex),     // Detailseite, Titel = Name des Pokémon
+    TYPES("Typen", R.drawable.pokehub_ic_types),
+    CATCH("Fangrate", R.drawable.pokehub_ic_catch),
+    DAMAGE("Schaden", R.drawable.pokehub_ic_damage),
 }
 
 /**
