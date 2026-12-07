@@ -31,6 +31,10 @@ private const val SPRITE_BASE = "https://raw.githubusercontent.com/PokeAPI/sprit
 fun spriteUrl(id: String, female: Boolean = false): String =
     if (id.isEmpty() || id == "0") "" else SPRITE_BASE + (if (female) "female/" else "") + id + ".png"
 
+/** Item-Bild (Bälle) von PokeAPI, [key] = PokeAPI-Bezeichner („ultra-ball“) – wie Theme.itemSpriteUrl */
+fun itemSpriteUrl(key: String): String =
+    if (key.isEmpty()) "" else "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/$key.png"
+
 /**
  * Pixelgrafik scharf: Das Bild wird in einem ganzzahligen Vielfachen seiner Größe gezeichnet (nächstes Vielfaches
  * zur Kastengröße, mindestens 1×), ohne Glätten, mittig im Kasten [box]. Ragt es über den Kasten, wird abgeschnitten

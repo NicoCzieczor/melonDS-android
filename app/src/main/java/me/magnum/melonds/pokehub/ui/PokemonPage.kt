@@ -71,9 +71,9 @@ private fun statColor(v: Int) = Color(
 )
 
 /** Attacken-Klasse wie im Hub (.move-cat-*): Hintergrund (deckend gemischt), Schrift, Text */
-private data class MoveCat(val bg: Color, val fg: Color, val text: String)
+data class MoveCat(val bg: Color, val fg: Color, val text: String)
 
-private fun moveCat(cat: String) = when (cat) {
+fun moveCat(cat: String) = when (cat) {
     "phys" -> MoveCat(HubColors.tint(HubColors.window, Color(0xFFC03028), 0.35f), Color(0xFFF87171), "Phys.")
     "spec" -> MoveCat(HubColors.tint(HubColors.window, Color(0xFF6050A0), 0.45f), Color(0xFFA78BFA), "Spez.")
     else -> MoveCat(HubColors.tint(HubColors.window, Color(0xFF488488), 0.40f), Color(0xFF6DD8D8), "Status")

@@ -236,3 +236,5 @@ fun JsonObject?.arr(key: String): JsonArray? = this?.get(key) as? JsonArray
 fun JsonObject?.str(key: String): String = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
 fun JsonObject?.int(key: String): Int = (this?.get(key) as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
 fun JsonObject?.bool(key: String): Boolean = (this?.get(key) as? JsonPrimitive)?.content == "true"
+fun JsonObject?.dbl(key: String, default: Double = 0.0): Double =
+    (this?.get(key) as? JsonPrimitive)?.content?.toDoubleOrNull() ?: default

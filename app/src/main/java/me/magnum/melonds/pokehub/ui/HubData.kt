@@ -140,6 +140,26 @@ fun multText(m: Double): String = when {
     else -> "×0"
 }
 
+/** Fangchance wie im Hub (Catchrate probColor) */
+fun probColor(p: Double): Color = Color(
+    when {
+        p >= 1 -> 0xFF50E880
+        p >= 0.5 -> 0xFF80E060
+        p >= 0.2 -> 0xFFFFDA08
+        p >= 0.05 -> 0xFFF09040
+        else -> 0xFFF05050
+    }
+)
+
+/** KP in Prozent wie im Hub (hpTextColor): grün > 50, gelb > 20, sonst rot */
+fun hpColor(percent: Int): Color = Color(
+    when {
+        percent > 50 -> 0xFF50E880
+        percent > 20 -> 0xFFFFDA08
+        else -> 0xFFF05050
+    }
+)
+
 /** Wie Qt.darker/Qt.lighter: Helligkeit (HSV-Wert) durch bzw. mal [factor] */
 fun Color.darker(factor: Float): Color = scaleValue(1f / factor)
 fun Color.lighter(factor: Float): Color = scaleValue(factor)

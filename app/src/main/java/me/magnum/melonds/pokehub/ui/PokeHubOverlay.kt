@@ -134,6 +134,8 @@ fun PokeHubOverlay(controller: PokeHubController) {
                                         HubPage.TYPES -> TypesPage(shown)
                                         HubPage.POKEDEX -> PokedexPage(shown, onOpen = { controller.open(HubPage.POKEMON, it) })
                                         HubPage.POKEMON -> PokemonPage(shown, onOpenSpecies = { controller.open(HubPage.POKEMON, it) })
+                                        HubPage.CATCH -> CatchPage(shown)
+                                        HubPage.DAMAGE -> DamagePage(shown)
                                         else -> PlaceholderPage(shown.page, controller)
                                     }
                                 }
