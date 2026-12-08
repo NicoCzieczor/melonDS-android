@@ -54,7 +54,7 @@ std::vector<bool> fightsDoneNow(const GameData& d, const SaveContents* live, con
 
 // Protokoll für „Verlauf“ (älteste zuerst): [{ type, name, sub, species, time, chapter, badge }]
 json runLog(const GameData& d, const RunState* run);
-// Für die Team-Seite: { dead: { Schlüssel: { level, time } }, cap: { level, name, final, over: [{ nick, level }] } }
+// Für die Team-Seite: { dead: { Schlüssel: { level, time, soulLink } }, cap: { level, name, final, over: [{ nick, level }] } }
 json runSummary(const GameData& d, const RunState* run, const SaveContents* live);
 // Run-Seite: { hasRun, next, doneCount, capLevel, fights: [{ cls, kind, name, place, ace, cap, badge, done }],
 //   badges: [{ bit, earned }], caught, dead, gone, graves: [{ species, name, level, place, time }],
@@ -73,21 +73,46 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 // zieht alle ≤ 30 s nach – ein Vergleich damit würde flackern).
 json duoPage(const GameData& d, const json& status, const duo::Shared& shared, int mySlot, const duo::LiveTeam* partnerLive);
 
-// Soul-Link-Paare (7d), Abschnitte wie Hub SaveViewer linkRows – das eigene Pokémon steht immer unter „me“:
-// { todo: Anzahl zu klären, pairs: Anzahl Paare,
-//   sections: [{ key: death|teamDiff|teamSolo|team|box|grave|solo, title, hint, todo, rows: [Zeile] }] (nur nicht leere),
-//   ignored: [Chip + { mine }] }
-// Zeile = { id, type: pair|solo, state: ok|death|team|dead|solo, loc, src: auto|check|manual|locked|"", srcText,
-//           me: Chip | null, partner: Chip | null, note, markDead: Schlüssel des eigenen Pokémon, das laut Soul Link
-//           mitsterben muss | "" }
-// Chip = { key, nick, species, form, sprite, female, egg, level, shiny, dead, where }
+// Soul-Link-Paare für die Duo-Seite mit den Reitern Team | Box | Friedhof | Offen (Nico, 08.12.2026). Das eigene
+// Pokémon steht immer unter „me“. Verknüpfungen = normale Paare + Shiny-Links (duo::Links; das Ziel eines Shiny-Links
+// hat zwei Partner). Alles, was zusammenhängt, ist eine Soul-Link-Gruppe:
+//   - Tod als Kette: stirbt eins, ist die ganze Gruppe tot (Friedhof); den eigenen Run trägt die App selbst nach
+//     (duo::soulLinkFates).
+//   - Team-Regel: Wer im Team ist, braucht genau einen Partner im Team (zwei Partner → nur einer darf mit).
+// {
+//   todo: Zahl am Reiter „Offen“ (= open.size()), pairs: Anzahl Verknüpfungen,
+//   rows: { id: Zeile },                       alles, was die Schublade zeigen kann
+//   byKey: { Schlüssel: [id] },                Zeilen je Pokémon (Team-Kachel antippen; zwei bei zwei Partnern)
+//   partners: { Schlüssel: [Chip + { link: pair|shiny }] }   Partner jedes Team-Pokémon (beide Seiten), klein an der Kachel
+//   marks: { Schlüssel: { kind: solo|team, text } }          Hinweis an der Kachel („Kein Partner“, „Partner nicht im
+//                                              Team“, „Nur einer erlaubt“)
+//   open: [Sache],                             Reiter „Offen“, eine Sache pro Problem
+//   check: [id],                               automatische Paare „prüfen“ (lebend), darunter in „Offen“
+//   box: [{ title: „Box 3“ | „Pension“ | „Nur bei <Partner>“, ids: [id] }]   Reiter „Box“: nach den eigenen Boxen,
+//                                              Reihenfolge wie im Spiel (Paare, Shiny-Links, ohne Partner)
+//   graves: [id], gravesSolo: [id],            Reiter „Friedhof“: tote Verknüpfungen bzw. tot ohne Partner, neueste zuerst
+//   ignored: [id]                              nicht im Run
+// }
+// Zeile = { id, type: pair|shiny|solo|ignored, state: ok|team|dead|solo, loc, src: auto|check|manual|shiny|"", srcText,
+//           me: Chip | null, partner: Chip | null, note, reason: soul::reasonName (nur solo) | "",
+//           acts: [Knopf], lockNote: Text bei Shiny-Links | "" }
+// Knopf = { act: confirm|pick|unlink|restore|ignore|link|revive|kill, a, b, text, kind: primary|normal|danger,
+//           confirm?: { title, text, ok } } – pick = Partner-Auswahl für a öffnen, revive/kill = duo::fateAction (Tod im
+//           Duo, confirm = Rückfrage vorher), sonst duo::linkAction(act, a, b)
+// Sache = { kind: noPair|solo|team|both, title, text, me: [Chip + { sub, warn }], partner: [Chip + { sub, warn }],
+//           chain: broken|pair|shiny, act: Knopf | null, rows: [id] } – noPair = eigenes und Partner-Pokémon im Team
+//           ohne Partner (eine Sache, act „Verknüpfen“), solo = nur eins, team = Partner nicht im Team, both = zwei
+//           Partner im Team; rows = Inhalt der Schublade („Anders …“), warn = das, was sich bewegen müsste
+// Chip = { key, nick, species, form, sprite, female, egg, level, deathLevel, shiny, dead, linkDead, where, place } –
+//        where „Team“ / „Box 3“ / „Tot · Soul Link“ …, place = Begegnungsort
 // null ohne Session oder solange eine Seite fehlt.
 json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot);
 
 // „Partner wählen“ für das Pokémon key (eigenes oder das des Partners), Kandidaten von der anderen Seite wie Hub
 // openPicker: { self: Chip + { mine }, loc, current: Chip | null,
-//   groups: [{ title, items: [Chip + { sub, lock }] }] } – lock = das Paar wird fest (einer ist Shiny).
-// {} = geht nicht (unbekannt, verschwunden, festes Paar, keine Session).
+//   groups: [{ title, items: [Chip + { sub, lock }] }] } – lock = es wird ein Shiny-Link (fest, niemand verliert dabei
+// seinen Partner; je Pokémon höchstens einer).
+// {} = geht nicht (unbekannt, verschwunden, Shiny mit Shiny-Link, keine Session).
 json duoPick(const GameData& d, const duo::Shared& shared, int mySlot, const std::string& key);
 
 // ── Nachschlagen (Typen, Pokédex, Fangrate, Schaden) ────────────────────────────────────────────────────────────

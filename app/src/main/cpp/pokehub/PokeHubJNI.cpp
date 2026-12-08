@@ -118,6 +118,24 @@ Java_me_magnum_melonds_pokehub_PokeHubNative_viewJsonBytes(JNIEnv* env, jobject 
 
 // ── Duo (Gegenstück: Kotlin DuoNative) ──
 
+JNIEXPORT jboolean JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_linkActionBytes(JNIEnv* env, jobject thiz, jbyteArray act, jbyteArray a, jbyteArray b)
+{
+    return pokehub::duoLinkAction(fromBytes(env, act), fromBytes(env, a), fromBytes(env, b)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_fateActionBytes(JNIEnv* env, jobject thiz, jbyteArray act, jbyteArray a, jbyteArray b)
+{
+    return pokehub::duoFateAction(fromBytes(env, act), fromBytes(env, a), fromBytes(env, b)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_pickJsonBytes(JNIEnv* env, jobject thiz, jbyteArray key)
+{
+    return toBytes(env, pokehub::duoPickJson(fromBytes(env, key)));
+}
+
 JNIEXPORT void JNICALL
 Java_me_magnum_melonds_pokehub_DuoNative_tick(JNIEnv* env, jobject thiz, jlong nowMs)
 {

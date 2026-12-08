@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.DropdownMenu
+import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +62,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonObject
@@ -61,20 +71,26 @@ import me.magnum.melonds.R
 import me.magnum.melonds.pokehub.DuoTransport
 
 /**
- * PokéHub Emu, Duo (Phase 7c, Teil 1): Session erstellen oder per Code beitreten, Code teilen, beide Teams live
- * (KP des Partners auch im Kampf). Daten: [PokeHubController.duo] = core/hub_views views::duoPage.
- * 7d: Umschalter Teams | Paare (Soul-Link-Paare, [PairsView]).
+ * PokéHub Emu, Duo: Session erstellen oder per Code beitreten (7c), dann oben eine schmale Code-Zeile und die Reiter
+ * Team | Box | Friedhof | Offen (Nico, 08.12.2026) – beide bleiben stehen, nur der Inhalt scrollt. Team = beide Teams
+ * als Kacheln wie im Spiel (KP des Partners auch im Kampf), klein unten links der Partner; die anderen Reiter in
+ * [DuoLinks.kt]. Kachel/Zeile antippen → Paar-Schublade. Daten: [PokeHubController.duo] = views::duoPage,
+ * [PokeHubController.duoLinks] = views::duoLinks.
  */
 private class DuoState {
     var code by mutableStateOf("")
     var codeTouched = false              // Feld einmal mit dem letzten Code vorbelegt
     var confirmLeave by mutableStateOf(false)
-    var view by mutableStateOf("teams")   // "teams" | "pairs" (Soul-Link-Paare, 7d)
+    var menu by mutableStateOf(false)    // ⋯ an der Code-Zeile
+    var view by mutableStateOf("team")   // "team" | "box" | "grave" | "open"
+    val pairs = PairSheetState()          // Paar-Schublade
+    private val scrolls = mutableMapOf<String, ScrollState>()
+    fun scroll(view: String) = scrolls.getOrPut(view) { ScrollState(0) }   // jeder Reiter behält seine Stelle
 }
 
 private val OnlineGreen = Color(0xFF50E880)
 private val ErrorRed = Color(0xFFFF8F9F)
-private val VIEWS = listOf(SegOption("teams", "Teams"), SegOption("pairs", "Paare"))
+private val TABS = listOf("team" to "Team", "box" to "Box", "grave" to "Friedhof", "open" to "Offen")
 
 @Composable
 fun DuoPage(entry: HubEntry, controller: PokeHubController) {
@@ -83,29 +99,78 @@ fun DuoPage(entry: HubEntry, controller: PokeHubController) {
     val status = page.obj("status")
     val mySlot = page.int("mySlot")
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(entry.scroll)
-            .padding(HubDims.pad),
-        verticalArrangement = Arrangement.spacedBy(HubDims.gap),
-    ) {
-        val error = status.str("error")
-        if (error.isNotEmpty())
-            ErrorBox(errorText(error)) { DuoTransport.clearError() }
+    // Nach dem Verlassen (oder Neustart ohne Session): Feld mit dem letzten Code vorbelegen – ein Tipp, und man ist wieder drin
+    val lastCode = status.str("lastCode")
+    LaunchedEffect(lastCode, mySlot) {
+        if (mySlot == 0 && !s.codeTouched && s.code.isEmpty() && lastCode.isNotEmpty()) {
+            s.code = lastCode
+            s.codeTouched = true
+        }
+    }
+    val error = status.str("error")
+    val links = controller.duoLinks
+    val partnerName = page.obj("partner").str("name").ifEmpty { "Partner" }
 
-        // Nach dem Verlassen (oder Neustart ohne Session): Feld mit dem letzten Code vorbelegen – ein Tipp, und man ist wieder drin
-        val lastCode = status.str("lastCode")
-        LaunchedEffect(lastCode, mySlot) {
-            if (mySlot == 0 && !s.codeTouched && s.code.isEmpty() && lastCode.isNotEmpty()) {
-                s.code = lastCode
-                s.codeTouched = true
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val pageHeight = maxHeight
+        if (mySlot == 0) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(entry.scroll)
+                    .padding(HubDims.pad),
+                verticalArrangement = Arrangement.spacedBy(HubDims.gap),
+            ) {
+                if (error.isNotEmpty())
+                    ErrorBox(errorText(error)) { DuoTransport.clearError() }
+                NoSession(s, busy = status.str("busy"))
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Klebt oben: Code-Zeile + Reiter
+                Column(
+                    modifier = Modifier.padding(start = HubDims.pad, end = HubDims.pad, top = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (error.isNotEmpty())
+                        ErrorBox(errorText(error)) { DuoTransport.clearError() }
+                    SessionBar(s, status, mySlot, partner = page.obj("partner"))
+                    if (s.confirmLeave)   // im festen Kopf – im Inhalt wäre sie weiter unten nicht zu sehen
+                        LeaveConfirm(s, status.str("code"))
+                    DuoTabs(current = s.view, todo = links.int("todo")) { s.view = it }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(HubColors.line))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(s.scroll(s.view))
+                        .padding(HubDims.pad),
+                    verticalArrangement = Arrangement.spacedBy(HubDims.gap),
+                ) {
+                    val openRows: (List<String>) -> Unit = { ids -> s.pairs.open(ids, links) }
+                    when {
+                        s.view == "team" -> TeamTab(s, page, status, controller)
+                        links == null -> Hint(
+                            if (page.obj("partner") == null) "Sobald dein Partner beigetreten ist, siehst du hier eure Paare."
+                            else "Lade deinen Spielstand im Spiel („Weiter“) – dann erscheinen eure Paare."
+                        )
+                        s.view == "box" -> BoxTab(links, partnerName, openRows)
+                        s.view == "grave" -> GraveTab(links, openRows)
+                        else -> OpenTab(links, partnerName, openRows, onPick = { ids, key -> s.pairs.openPick(ids, links, key) })
+                    }
+                }
             }
         }
-        if (mySlot == 0) {
-            NoSession(s, busy = status.str("busy"))
-        } else {
-            InSession(s, page, status, mySlot, controller)
+
+        // Paar-Schublade: zeigt immer den neuesten Stand der Zeilen; ohne Session/Partner (links == null) zu
+        val visible = mySlot != 0 && links != null && s.pairs.rows(links).isNotEmpty()
+        HubSheet(sheet = s.pairs.sheet, visible = visible, maxHeight = pageHeight * 0.88f, onDismiss = { s.pairs.hide() }) {
+            if (visible)
+                PairSheet(links, s.pairs, partnerName, onPokedex = { m ->
+                    s.pairs.hide()
+                    controller.openPokemon(m.int("species"), m.int("form"), m.bool("female"))
+                })
         }
     }
 }
@@ -214,121 +279,147 @@ private fun CodeField(value: String, onValueChange: (String) -> Unit, onDone: ()
 
 // ── In der Session ──
 
+/** Schmale Code-Zeile: Code (antippen = kopieren), wer online ist, ⋯ = Kopieren / Teilen / Verlassen */
 @Composable
-private fun InSession(s: DuoState, page: JsonObject?, status: JsonObject?, mySlot: Int, controller: PokeHubController) {
+private fun SessionBar(s: DuoState, status: JsonObject?, mySlot: Int, partner: JsonObject?) {
     val context = LocalContext.current
     val code = status.str("code")
     val online = status.str("state") == "online"
-    val me = page.obj("me")
-    val partner = page.obj("partner")
     val partnerOnline = status.bool("partnerOnline")
-
-    // Kopf: Code zum Weitergeben, wer online ist
-    HubCard {
-        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = "SESSION-CODE", fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, color = HubColors.accent)
-            CodeText(
-                code = code,
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(HubColors.cardTop, HubColors.cardBottom)))
+            .border(1.dp, HubColors.line, shape)
+            .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CodeText(
+            code = code,
+            fontSize = 18.sp,
+            color = HubColors.accent,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { copyCode(context, code) }
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        if (online) {
+            Presence("Du", true)
+            Presence(if (partner == null) "Kein Partner" else partner.str("name").ifEmpty { "Partner" }, partnerOnline)
+        } else {
+            // Ohne eigene Verbindung wissen wir nicht, ob der Partner da ist
+            Presence("Keine Verbindung …", false)
+        }
+        Box {
+            Text(
+                text = "⋯",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = HubColors.muted,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { copyCode(context, code) }
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                    .clip(RoundedCornerShape(50))
+                    .clickable { s.menu = true }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallButton("Kopieren", onClick = { copyCode(context, code) })
-                SmallButton("Teilen", onClick = { shareCode(context, code) })
+            DropdownMenu(expanded = s.menu, onDismissRequest = { s.menu = false }, modifier = Modifier.background(HubColors.window)) {
+                MenuItem("Code kopieren") { s.menu = false; copyCode(context, code) }
+                MenuItem("Code teilen") { s.menu = false; shareCode(context, code) }
+                MenuItem("Session verlassen (Spieler $mySlot)") { s.menu = false; s.confirmLeave = true }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (online) {
-                    Presence("Du · Spieler $mySlot", true)
-                    Presence(
-                        when {
-                            partner == null -> "Noch kein Partner"
-                            partnerOnline -> "Partner online"
-                            else -> "Partner offline"
-                        },
-                        partnerOnline,
-                    )
-                } else {
-                    // Ohne eigene Verbindung wissen wir nicht, ob der Partner da ist
-                    Presence("Keine Verbindung – verbinde neu …", false)
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(text: String, onClick: () -> Unit) {
+    DropdownMenuItem(onClick = onClick) {
+        Text(text = text, fontSize = 14.sp, color = HubColors.text)
+    }
+}
+
+/** Reiter wie der schlichte Umschalter; „Offen“ mit Zahl, solange etwas zu klären ist */
+@Composable
+private fun DuoTabs(current: String, todo: Int, onPick: (String) -> Unit) {
+    val pill = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(pill)
+            .background(HubColors.surface)
+            .border(1.dp, HubColors.line, pill)
+            .padding(4.dp),
+    ) {
+        TABS.forEach { (key, text) ->
+            val on = key == current
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(pill)
+                    .background(if (on) HubColors.accent else HubColors.surface)
+                    .clickable { onPick(key) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) HubColors.accentText else HubColors.muted, maxLines = 1)
+                if (key == "open" && todo > 0) {
+                    Spacer(Modifier.width(5.dp))
+                    Box(
+                        modifier = Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).clip(CircleShape).background(HubColors.warning).padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = todo.toString(), fontSize = 11.sp, fontWeight = FontWeight.Black, color = HubColors.accentText)
+                    }
                 }
             }
         }
     }
+}
 
-    // Teams | Paare – Paare gibt es erst, wenn beide Seiten da sind
-    val links = controller.duoLinks
-    if (partner != null && me != null && links != null) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Segmented(options = VIEWS, current = s.view, onPick = { s.view = it })
-        }
-        if (s.view == "pairs") {
-            PairsView(links, partnerName = partner.str("name").ifEmpty { "Partner" })
-            LeaveSession(s, code)
-            return
-        }
-        val todo = links.int("todo")
-        if (todo > 0)
-            TodoHint(todo) { s.view = "pairs" }
-    }
-
-    // Partner zuerst (sein Team ist das Neue – das eigene steht auch auf der Team-Seite)
+/** Reiter Team: Partner zuerst (sein Team ist das Neue), dann das eigene – Kacheln wie im Spiel */
+@Composable
+private fun TeamTab(s: DuoState, page: JsonObject?, status: JsonObject?, controller: PokeHubController) {
+    val me = page.obj("me")
+    val partner = page.obj("partner")
+    val online = status.str("state") == "online"
     if (partner == null) {
-        Hint("Schick deinem Partner den Code. Sobald er beitritt, erscheint hier sein Team.")
+        Hint("Schick deinem Partner den Code (⋯ oben rechts). Sobald er beitritt, erscheint hier sein Team.")
     } else {
-        TeamBlock(partner, title = partner.str("name").ifEmpty { "Partner" }, live = partnerOnline, battle = partner.bool("battle"), controller = controller)
+        TeamBlock(s, partner, title = partner.str("name").ifEmpty { "Partner" }, live = status.bool("partnerOnline"), battle = partner.bool("battle"), controller = controller)
     }
     if (me == null) {
         SectionLabel("Du")
         Hint("Lade deinen Spielstand im Spiel („Weiter“) – dein Team wird dann automatisch geteilt.")
     } else {
-        TeamBlock(me, title = me.str("name").ifEmpty { "Du" } + " (du)", live = online, battle = controller.live.bool("inBattle"), controller = controller)
+        TeamBlock(s, me, title = me.str("name").ifEmpty { "Du" } + " (du)", live = online, battle = controller.live.bool("inBattle"), controller = controller)
     }
-    LeaveSession(s, code)
 }
 
-/** Unten, unauffällig: verlassen (mit Rückfrage) */
+/** Verlassen mit Rückfrage (über ⋯) */
 @Composable
-private fun LeaveSession(s: DuoState, code: String) {
-    Spacer(Modifier.height(8.dp))
-    if (!s.confirmLeave) {
-        Text(
-            text = "Session verlassen",
-            fontSize = 13.sp,
-            color = HubColors.muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { s.confirmLeave = true }
-                .padding(10.dp),
-        )
-    } else {
-        HubCard {
-            Text(
-                text = "Session wirklich verlassen? Dein Partner bleibt drin – mit dem Code $code kommst du jederzeit wieder rein.",
-                fontSize = 13.sp,
-                color = HubColors.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(modifier = Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallButton("Abbrechen", onClick = { s.confirmLeave = false })
-                SmallButton("Verlassen", onClick = {
-                    s.confirmLeave = false
-                    s.code = code
-                    s.codeTouched = true
-                    DuoTransport.leave()
-                })
-            }
-        }
-    }
+private fun LeaveConfirm(s: DuoState, code: String) {
+    ConfirmBox(
+        title = "Session verlassen?",
+        text = "Dein Partner bleibt drin – mit dem Code $code kommst du jederzeit wieder rein.",
+        ok = "Verlassen",
+        onCancel = { s.confirmLeave = false },
+        onOk = {
+            s.confirmLeave = false
+            s.code = code
+            s.codeTouched = true
+            DuoTransport.leave()
+        },
+    )
 }
 
 /** Ein Team (6 Kacheln wie auf der Team-Seite) mit Name, Orden und Live/Kampf/Letzter Stand */
 @Composable
-private fun TeamBlock(side: JsonObject, title: String, live: Boolean, battle: Boolean, controller: PokeHubController) {
+private fun TeamBlock(s: DuoState, side: JsonObject, title: String, live: Boolean, battle: Boolean, controller: PokeHubController) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = HubColors.text)
@@ -352,10 +443,18 @@ private fun TeamBlock(side: JsonObject, title: String, live: Boolean, battle: Bo
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { m ->
                     val death = if (m.bool("dead")) JsonObject(mapOf("level" to JsonPrimitive(m.int("deathLevel")))) else null
+                    val links = controller.duoLinks
+                    val key = m.str("key")
                     MonTile(
                         m, death, capLevel = null,
-                        onClick = { controller.openPokemon(m.int("species"), m.int("form"), m.bool("female")) },
+                        onClick = {
+                            val ids = links.obj("byKey").ids(key)
+                            if (ids.isNotEmpty()) s.pairs.open(ids, links, mon = m)
+                            else controller.openPokemon(m.int("species"), m.int("form"), m.bool("female"))
+                        },
                         modifier = Modifier.weight(1f),
+                        mark = links.obj("marks").obj(key),
+                        partners = links.obj("partners").arr(key).objects(),
                     )
                 }
                 if (pair.size < 2)
@@ -372,22 +471,23 @@ private fun TeamBlock(side: JsonObject, title: String, live: Boolean, battle: Bo
  * Android (Droid Sans Mono) zeichnet beide fast gleich → die Null bekommt einen Schrägstrich.
  */
 @Composable
-private fun CodeText(code: String, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun CodeText(code: String, modifier: Modifier = Modifier, fontSize: TextUnit = 38.sp, color: Color = HubColors.text) {
+    val big = fontSize.value > 24f
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(if (big) 6.dp else 2.dp)) {
         code.forEach { ch ->
             Text(
                 text = ch.toString(),
-                fontSize = 38.sp,
+                fontSize = fontSize,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                color = HubColors.text,
+                color = color,
                 modifier = if (ch != '0') Modifier else Modifier.drawWithContent {
                     drawContent()
                     drawLine(
-                        color = HubColors.text,
+                        color = color,
                         start = Offset(size.width * 0.74f, size.height * 0.27f),
                         end = Offset(size.width * 0.26f, size.height * 0.73f),
-                        strokeWidth = 3.dp.toPx(),
+                        strokeWidth = (if (big) 3f else 1.5f).dp.toPx(),
                     )
                 },
             )

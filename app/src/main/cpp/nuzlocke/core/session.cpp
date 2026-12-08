@@ -124,7 +124,7 @@ int64_t nowMs()
 void Session::trackRun()
 {
     std::shared_ptr<const GameData> data;
-    std::vector<std::pair<std::string, bool>> fates;
+    std::vector<FateChange> fates;
     {
         std::lock_guard<std::mutex> lock(liveMutex);
         data = gameData;
@@ -160,15 +160,15 @@ void Session::trackRun()
     for (const RunLogEntry& e : entries)
         Log::write(describeEntry(e, *data));
     bool revived = false;   // ein Tod von Hand zurückgenommen oder markiert
-    for (const auto& [id, dead] : fates)
-        if (dead ? tracker.markDead(id, now) : tracker.revive(id, now))
+    for (const FateChange& f : fates)
+        if (f.dead ? tracker.markDead(f.id, now, f.linkPartner) : tracker.revive(f.id, now, f.reviveFrom))
         {
             revived = true;
             Log::write(describeEntry(run->log.back(), *data));
         }
         else
-            Log::write(std::string(dead ? "Als tot markieren" : "Tod zurücknehmen") + " ging nicht: " + id
-                       + " ist im Run unbekannt oder schon " + (dead ? "tot/verschwunden" : "lebendig"));
+            Log::write(std::string(f.dead ? "Als tot markieren" : "Tod zurücknehmen") + " ging nicht: " + f.id
+                       + " ist im Run unbekannt oder schon " + (f.dead ? "tot/verschwunden" : "lebendig"));
 
     if (!entries.empty() || revived || otherRun)
     {
@@ -208,13 +208,25 @@ std::shared_ptr<const RunState> Session::run() const
 void Session::reviveMon(const std::string& id)
 {
     std::lock_guard<std::mutex> lock(liveMutex);
-    fateQueue.emplace_back(id, false);
+    fateQueue.push_back({id, false, {}, 0});
 }
 
 void Session::markDead(const std::string& id)
 {
     std::lock_guard<std::mutex> lock(liveMutex);
-    fateQueue.emplace_back(id, true);
+    fateQueue.push_back({id, true, {}, 0});
+}
+
+void Session::soulLinkDeath(const std::string& id, const std::string& partnerKey)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    fateQueue.push_back({id, true, partnerKey, 0});
+}
+
+void Session::soulLinkRevive(const std::string& id, int from)
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    fateQueue.push_back({id, false, {}, from});
 }
 
 Session::Live Session::live() const

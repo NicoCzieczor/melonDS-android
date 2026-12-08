@@ -46,6 +46,8 @@ struct RunMon
     long long deathPlayTime = 0;
     int deathLevel = 0, deathSpecies = 0;
     long long missingSince = -1;        // Spielzeit, seit der es fehlt (-1 = da); erst nach GONE_AFTER gilt es als weg
+    std::string linkPartner;            // tot durch Soul Link: Schlüssel des Partners, der gestorben ist ("" = eigener Tod)
+    std::string linkSpared;             // Soul-Link-Tod von Hand zurückgenommen: wegen dieses Partners nicht noch einmal
 };
 
 // Ein Protokoll-Eintrag (auch eine Zeile in …events.jsonl)
@@ -59,7 +61,8 @@ struct RunLogEntry
     std::string nick;
     int level = 0;
     int from = 0;                       // evolve: alte Art; level: altes Level; start: Anzahl Pokémon; gone: 1 = war tot;
-                                        // death: 1 = von Hand markiert
+                                        // death: 1 = von Hand markiert, 2 = Soul Link (Partner gestorben);
+                                        // revive: 2 = Soul Link (Partner lebt wieder), 3 = vom Partner im Duo
     int met = 0, metLevel = 0, ball = 0;   // Fang/Geschenk/Ei: Ort, Level, Ball; hatch: Ort
     int bit = -1;                       // badge: Orden-Nr. im Spiel (0 Kohle … 7 Leucht, pret badges.txt)
     int badges = 0;                     // Anzahl Orden zu dem Zeitpunkt
@@ -91,11 +94,14 @@ public:
     std::vector<RunLogEntry> update(const RunSnapshot& snap, int64_t nowMs);
     // Spielzeit läuft, ohne dass sich etwas geändert hat (fehlende Pokémon gelten nach GONE_AFTER als weg)
     std::vector<RunLogEntry> tick(long long playTime, int64_t nowMs);
-    // Tod von Hand zurücknehmen → Eintrag „revive“. false = unbekannt oder nicht tot.
-    bool revive(const std::string& id, int64_t nowMs);
-    // Von Hand als tot markieren (z. B. Tote aus der Zeit vor der App, die beim Grundstand als lebendig übernommen
-    // wurden) → Eintrag „death“ mit from = 1. false = unbekannt oder nicht lebendig.
-    bool markDead(const std::string& id, int64_t nowMs);
+    // Tod zurücknehmen → Eintrag „revive“ mit from. false = unbekannt oder nicht tot. from 0 = von Hand (bei einem
+    // Soul-Link-Tod tötet dieser Partner es dann nicht noch einmal, linkSpared), 2 = automatisch, weil der Partner wieder
+    // lebt, 3 = der Partner hat den Tod im Duo zurückgenommen.
+    bool revive(const std::string& id, int64_t nowMs, int from = 0);
+    // Als tot markieren → Eintrag „death“. linkPartner leer = von Hand (z. B. Tote aus der Zeit vor der App, die beim
+    // Grundstand als lebendig übernommen wurden, from = 1); sonst Soul Link: der Partner mit diesem Schlüssel ist
+    // gestorben (from = 2, Nico 08.12.2026: „Tod = Tod“). false = unbekannt oder nicht lebendig.
+    bool markDead(const std::string& id, int64_t nowMs, const std::string& linkPartner = {});
 
     const RunState* state() const { return have ? &run : nullptr; }
     bool dirty() const { return changed; }

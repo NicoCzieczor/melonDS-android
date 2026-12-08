@@ -122,6 +122,13 @@ std::optional<Mon> monFromJson(const json& j)
     m.eggDate = date(j, "eggDate");
     m.fate = oneOf(text(j, "fate", 10), {"alive", "dead", "gone"}, "alive");
     m.deathLevel = num(j, "deathLv", 0, 100, 0);
+    {
+        const std::string ld = text(j, "linkDeath", 64);
+        m.linkDeath = m.fate == "dead" && validKey(ld) ? ld : std::string();
+        const auto dm = j.find("deathMs");
+        if (m.fate == "dead" && dm != j.end() && dm->is_number_integer() && dm->get<long long>() > 0)
+            m.deathMs = dm->get<long long>();
+    }
     m.maxHp = num(j, "maxHp", 0, 999, 0);
     m.hp = num(j, "hp", 0, 999, 0);
     if (m.hp > m.maxHp)
@@ -210,6 +217,11 @@ Side buildSide(const SaveContents& live, const RunState* run)
             {
                 m.fate = fateName(it->second.fate);
                 m.deathLevel = it->second.deathLevel;
+                if (it->second.fate == MonFate::Dead)
+                {
+                    m.linkDeath = it->second.linkPartner;
+                    m.deathMs = it->second.deathMs;
+                }
             }
         }
         seen.insert(m.key);
@@ -243,6 +255,11 @@ Side buildSide(const SaveContents& live, const RunState* run)
             m.metDate = r->metDate;
             m.fate = fateName(r->fate);
             m.deathLevel = r->deathLevel;
+            if (r->fate == MonFate::Dead)
+            {
+                m.linkDeath = r->linkPartner;
+                m.deathMs = r->deathMs;
+            }
             s.mons.push_back(std::move(m));
         }
     }
@@ -272,6 +289,8 @@ json sideToJson(const Side& s)
         if (m.eggDate.year) j["eggDate"] = dateJson(m.eggDate);
         if (m.fate != "alive") j["fate"] = m.fate;
         if (m.deathLevel) j["deathLv"] = m.deathLevel;
+        if (!m.linkDeath.empty()) j["linkDeath"] = m.linkDeath;
+        if (m.deathMs) j["deathMs"] = m.deathMs;
         if (m.status) j["status"] = m.status;
         mons.push_back(std::move(j));
     }
@@ -343,43 +362,210 @@ Links computeLinks(const Shared& s)
     Links l;
     if (s.sides[0]) l.A = linkEntries(*s.sides[0]);
     if (s.sides[1]) l.B = linkEntries(*s.sides[1]);
-    std::set<std::string> gone;
+    std::set<std::string> gone, shinies;
     for (const auto& side : s.sides)
         if (side)
             for (const Mon& m : side->mons)
                 if (m.fate == "gone")
                     gone.insert(m.key);
-    for (const auto& kv : s.pins)
-    {
-        if (gone.count(kv.first))
-            continue;
-        if (kv.second.kind == soul::Pin::Partner && gone.count(kv.second.partner))
-            continue;   // Partner verschwunden → zurück auf automatisch
-        l.pins.insert(kv);
-    }
+    for (const auto* list : {&l.A, &l.B})
+        for (const soul::Entry& e : *list)
+            if (!e.autoLink)
+                shinies.insert(e.key);
 
-    // Feste Paare: nur wenn beide da sind und auf verschiedenen Seiten stehen; widersprechen sich zwei, gilt das erste
-    std::set<std::string> keysA, keysB;
-    for (const soul::Entry& e : l.A) keysA.insert(e.key);
-    for (const soul::Entry& e : l.B) keysB.insert(e.key);
+    // Shiny-Links: beide da, verschiedene Seiten, einer Shiny, je Pokémon höchstens einer (der erste gilt)
+    std::map<std::string, int> idxA, idxB;
+    for (size_t i = 0; i < l.A.size(); i++) idxA.emplace(l.A[i].key, int(i));
+    for (size_t i = 0; i < l.B.size(); i++) idxB.emplace(l.B[i].key, int(i));
     for (const std::string& id : s.locks)
     {
         const size_t bar = id.find('|');
         if (bar == std::string::npos)
             continue;
         std::string x = id.substr(0, bar), y = id.substr(bar + 1);
-        if (!keysA.count(x))
+        if (!idxA.count(x))
             std::swap(x, y);
-        if (!keysA.count(x) || !keysB.count(y) || l.locked.count(x) || l.locked.count(y))
+        const auto ia = idxA.find(x), ib = idxB.find(y);
+        if (ia == idxA.end() || ib == idxB.end() || l.shinyOf.count(x) || l.shinyOf.count(y))
             continue;
-        l.locked[x] = y;
-        l.locked[y] = x;
+        if (l.A[size_t(ia->second)].autoLink && l.B[size_t(ib->second)].autoLink)
+            continue;   // keiner ist Shiny
+        l.shinyOf[x] = y;
+        l.shinyOf[y] = x;
+        l.shiny.emplace_back(ia->second, ib->second);
     }
-    for (const auto& kv : l.locked)
-        l.pins[kv.first] = {soul::Pin::Partner, kv.second};
+
+    for (const auto& kv : s.pins)
+    {
+        const bool partner = kv.second.kind == soul::Pin::Partner;
+        if (gone.count(kv.first) || (partner && gone.count(kv.second.partner)))
+            continue;   // Partner verschwunden → zurück auf automatisch
+        if (partner && (shinies.count(kv.first) || shinies.count(kv.second.partner)))
+            continue;   // Shinys haben nur Shiny-Links (älterer Stand: Shiny per Pin verknüpft)
+        if (l.shinyOf.count(kv.first) && (shinies.count(kv.first) || kv.second.kind == soul::Pin::Ignored))
+            continue;   // Shiny-Link schlägt widersprechende Pins (gleichzeitig geändert): gehört zum Run, Shiny fest
+        l.pins.insert(kv);
+    }
 
     l.result = soul::compute(l.A, l.B, l.pins);
     return l;
+}
+
+std::vector<std::pair<int, int>> allLinks(const Links& l)
+{
+    std::vector<std::pair<int, int>> out;
+    for (const soul::Pair& p : l.result.pairs)
+        out.emplace_back(p.a, p.b);
+    out.insert(out.end(), l.shiny.begin(), l.shiny.end());
+    return out;
+}
+
+std::vector<std::string> linkGroup(const Links& l, const std::string& key)
+{
+    // Knoten: A = 0 … |A|-1, B danach (gleiche Schlüssel auf beiden Seiten – getauscht – bleiben getrennt)
+    const size_t nA = l.A.size(), n = nA + l.B.size();
+    std::vector<std::vector<size_t>> adj(n);
+    for (const auto& [a, b] : allLinks(l))
+    {
+        adj[size_t(a)].push_back(nA + size_t(b));
+        adj[nA + size_t(b)].push_back(size_t(a));
+    }
+    auto keyOf = [&](size_t i) -> const std::string& { return i < nA ? l.A[i].key : l.B[i - nA].key; };
+    std::vector<std::string> out;
+    for (size_t start = 0; start < n && out.empty(); start++)
+    {
+        if (keyOf(start) != key)
+            continue;
+        std::vector<bool> seen(n);
+        std::vector<size_t> todo = {start};
+        seen[start] = true;
+        while (!todo.empty())
+        {
+            const size_t i = todo.back();
+            todo.pop_back();
+            out.push_back(keyOf(i));
+            for (size_t j : adj[i])
+                if (!seen[j])
+                {
+                    seen[j] = true;
+                    todo.push_back(j);
+                }
+        }
+        std::stable_sort(out.begin() + 1, out.end());
+    }
+    return out;
+}
+
+bool deadInPair(const Mon& m, const Mon& partner)
+{
+    if (m.fate != "dead")
+        return false;
+    // Nur durch Soul Link gestorben, und der Partner, an dem es hing, lebt wieder → lebt gleich wieder mit
+    return !(m.linkDeath == partner.key && partner.fate == "alive");
+}
+
+LinkFates soulLinkFates(const Shared& s, int mySlot, const RunState& run)
+{
+    LinkFates out;
+    if (mySlot != 1 && mySlot != 2)
+        return out;
+    const auto& me = s.sides[size_t(mySlot - 1)];
+    const auto& partner = s.sides[size_t(2 - mySlot)];
+    if (!me || !partner || me->tid != run.tid || me->sid != run.sid || me->name != run.name)
+        return out;
+
+    std::map<std::string, const Mon*> mine, theirs;
+    for (const Mon& m : me->mons)
+        mine.emplace(m.key, &m);
+    for (const Mon& m : partner->mons)
+        theirs.emplace(m.key, &m);
+
+    // Partner tot (Paar oder Shiny-Link) → eigenes stirbt mit, je Pokémon einmal
+    const Links l = computeLinks(s);
+    const bool meIsA = mySlot == 1;
+    std::set<std::string> killed;
+    for (const auto& [a, b] : allLinks(l))
+    {
+        const std::string& myKey = (meIsA ? l.A[size_t(a)] : l.B[size_t(b)]).key;
+        const std::string& otherKey = (meIsA ? l.B[size_t(b)] : l.A[size_t(a)]).key;
+        const auto my = mine.find(myKey);
+        const auto other = theirs.find(otherKey);
+        if (killed.count(myKey) || my == mine.end() || other == theirs.end() || !deadInPair(*other->second, *my->second))
+            continue;
+        const auto rm = run.mons.find(myKey);
+        if (rm == run.mons.end() || rm->second.fate != MonFate::Alive || rm->second.linkSpared == otherKey)
+            continue;
+        out.kill.emplace_back(myKey, otherKey);
+        killed.insert(myKey);
+    }
+
+    // Durch Soul Link tot, und der Partner, an dem es hing, lebt wieder (z. B. sein K.O. zurückgenommen) → lebt wieder
+    for (const auto& [id, rm] : run.mons)
+    {
+        if (rm.fate != MonFate::Dead || rm.linkPartner.empty())
+            continue;
+        const auto other = theirs.find(rm.linkPartner);
+        if (other != theirs.end() && other->second->fate == "alive")
+            out.revive.push_back(id);
+    }
+
+    // Der Partner hat den Tod im Duo zurückgenommen – gilt nur für genau diesen Tod (gleiche Todeszeit)
+    for (const auto& [id, rm] : run.mons)
+    {
+        const auto ask = s.revives.find(id);
+        if (rm.fate == MonFate::Dead && rm.deathMs > 0 && ask != s.revives.end() && ask->second == rm.deathMs
+            && std::find(out.revive.begin(), out.revive.end(), id) == out.revive.end())
+            out.reviveAsked.push_back(id);
+    }
+    return out;
+}
+
+std::optional<FateEdit> fateAction(const Shared& s, int mySlot, const std::string& act, const std::string& a,
+                                   const std::string& b)
+{
+    if (mySlot != 1 && mySlot != 2)
+        return std::nullopt;
+    const auto& me = s.sides[size_t(mySlot - 1)];
+    const auto& partner = s.sides[size_t(2 - mySlot)];
+    auto find = [](const std::optional<Side>& side, const std::string& key) -> const Mon* {
+        if (side && !key.empty())
+            for (const Mon& m : side->mons)
+                if (m.key == key)
+                    return &m;
+        return nullptr;
+    };
+    FateEdit out;
+    if (act == "kill")
+    {
+        const Mon* m = find(me, a);
+        if (!m || m->egg || m->fate != "alive")
+            return std::nullopt;
+        out.killOwn.push_back(a);
+    }
+    else if (act == "revive")
+    {
+        // a, b und die ganze Soul-Link-Gruppe (Tod als Kette) – sonst tötet der noch tote Rest sie gleich wieder
+        std::vector<std::string> keys = {a, b};
+        const Links l = computeLinks(s);
+        for (const std::string* k : {&a, &b})
+            for (const std::string& g : linkGroup(l, *k))
+                keys.push_back(g);
+        std::set<std::string> done;
+        for (const std::string& k : keys)
+        {
+            if (k.empty() || !done.insert(k).second)
+                continue;
+            if (const Mon* m = find(me, k); m && m->fate == "dead")
+                out.reviveOwn.push_back(k);
+            else if (const Mon* p = find(partner, k); p && p->fate == "dead" && p->deathMs > 0)
+                out.revives[k] = p->deathMs;
+        }
+        if (out.reviveOwn.empty() && out.revives.empty())
+            return std::nullopt;
+    }
+    else
+        return std::nullopt;
+    return out;
 }
 
 std::optional<LinkEdit> linkAction(const Shared& s, const std::string& act, const std::string& a, const std::string& b)
@@ -393,14 +579,16 @@ std::optional<LinkEdit> linkAction(const Shared& s, const std::string& act, cons
     };
     const soul::Entry* inA = find(l.A, a);
     const soul::Entry* ea = inA ? inA : find(l.B, a);
-    if (!ea || l.locked.count(a))
+    // Ein Shiny mit Shiny-Link ist fest – keine Änderung mehr (auch nicht vom Partner)
+    auto fixed = [&](const soul::Entry* e) { return !e->autoLink && l.shinyOf.count(e->key); };
+    if (!ea || fixed(ea))
         return std::nullopt;
     const bool two = act == "confirm" || act == "link" || act == "unlink";
     const soul::Entry* eb = nullptr;
     if (two)
     {
         eb = find(inA ? l.B : l.A, b);
-        if (!eb || l.locked.count(b))
+        if (!eb || fixed(eb))
             return std::nullopt;
     }
 
@@ -414,9 +602,21 @@ std::optional<LinkEdit> linkAction(const Shared& s, const std::string& act, cons
     }
     else if (act == "link")
     {
-        out.pins = soul::link(out.pins, l.result, l.A, l.B, a, b);
-        if (!ea->autoLink || !eb->autoLink)   // Shiny: frei gewählt, danach fest
+        if (ea->autoLink && eb->autoLink)
+            out.pins = soul::link(out.pins, l.result, l.A, l.B, a, b);
+        else
+        {
+            // Shiny: Shiny-Link dazu, niemand verliert seinen Partner (Nico, 08.12.2026); höchstens einer je Pokémon
+            if (l.shinyOf.count(a) || l.shinyOf.count(b))
+                return std::nullopt;
             out.locks.insert(soul::pairId(a, b));
+            for (const soul::Entry* e : {ea, eb})
+            {
+                const auto it = out.pins.find(e->key);
+                if (it != out.pins.end() && (!e->autoLink || it->second.kind == soul::Pin::Ignored))
+                    out.pins.erase(it);   // Shiny hat nur den Shiny-Link; wer verknüpft wird, gehört zum Run
+            }
+        }
     }
     else if (act == "unlink")
     {
@@ -433,9 +633,25 @@ std::optional<LinkEdit> linkAction(const Shared& s, const std::string& act, cons
             out.pins[a] = {soul::Pin::Blocked, {}};
     }
     else if (act == "ignore")
+    {
+        if (l.shinyOf.count(a))
+            return std::nullopt;   // hat einen festen Shiny-Link → gehört zum Run
         out.pins = soul::ignore(out.pins, l.result, l.A, l.B, a);
+    }
     else if (act == "restore")
+    {
         out.pins = soul::restore(out.pins, a);
+        // „Automatisch“ soll wirklich wieder automatisch verknüpfen: Nach „Trennen“ oder „Nicht im Run“ ist auch das
+        // Gegenstück gesperrt – Gesperrte am gleichen Ort auf der anderen Seite werden mit freigegeben.
+        const int loc = soul::encounterLocation(*ea);
+        if (loc)
+            for (const soul::Entry& e : inA ? l.B : l.A)
+            {
+                const auto it = out.pins.find(e.key);
+                if (it != out.pins.end() && it->second.kind == soul::Pin::Blocked && soul::encounterLocation(e) == loc)
+                    out.pins.erase(it);
+            }
+    }
     else
         return std::nullopt;
     return out;
@@ -486,6 +702,8 @@ json sharedToJson(const Shared& s)
               {"locks", json(std::vector<std::string>(s.locks.begin(), s.locks.end()))}};
     if (!s.lastWriter.empty())
         j["lastWriter"] = s.lastWriter;
+    if (!s.revives.empty())
+        j["revives"] = s.revives;
     return j;
 }
 
@@ -519,6 +737,10 @@ std::optional<Shared> sharedFromJson(const json& j)
                 if (bar != std::string::npos && validKey(id.substr(0, bar)) && validKey(id.substr(bar + 1)))
                     s.locks.insert(id);
             }
+    if (const auto rv = j.find("revives"); rv != j.end() && rv->is_object())
+        for (auto it = rv->begin(); it != rv->end() && s.revives.size() < MAX_MONS; ++it)
+            if (validKey(it.key()) && it->is_number_integer() && it->get<long long>() > 0)
+                s.revives[it.key()] = it->get<long long>();
     return s;
 }
 
@@ -546,6 +768,9 @@ Shared merge(const Shared* base, const Shared& local, const Shared& server, int 
             out.pins.erase(k);
     }
     out.locks.insert(local.locks.begin(), local.locks.end());
+    for (const auto& [key, ms] : local.revives)   // Aufträge: Vereinigung, je Pokémon der neueste Tod
+        if (out.revives[key] < ms)
+            out.revives[key] = ms;
     return out;
 }
 

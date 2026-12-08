@@ -186,6 +186,10 @@ std::string runToJson(const RunState& r)
             j["death"] = {{"ms", m.deathMs}, {"playTime", m.deathPlayTime}, {"level", m.deathLevel}, {"species", m.deathSpecies}};
         if (m.missingSince >= 0)
             j["missingSince"] = m.missingSince;
+        if (!m.linkPartner.empty())
+            j["linkPartner"] = m.linkPartner;
+        if (!m.linkSpared.empty())
+            j["linkSpared"] = m.linkSpared;
         mons[id] = j;
     }
     json last = json::array();
@@ -244,6 +248,8 @@ bool runFromJson(const std::string& text, RunState& r, std::string* error)
                 rm.deathSpecies = d.value("species", 0);
             }
             rm.missingSince = m.value("missingSince", -1LL);
+            rm.linkPartner = m.value("linkPartner", std::string());
+            rm.linkSpared = m.value("linkSpared", std::string());
             r.mons[rm.id] = rm;
         }
         if (j.contains("last") && j["last"].is_object())
@@ -536,7 +542,7 @@ std::vector<RunLogEntry> RunTracker::tick(long long playTime, int64_t nowMs)
     return out;
 }
 
-bool RunTracker::revive(const std::string& id, int64_t nowMs)
+bool RunTracker::revive(const std::string& id, int64_t nowMs, int from)
 {
     auto it = have ? run.mons.find(id) : run.mons.end();
     if (it == run.mons.end() || it->second.fate != MonFate::Dead)
@@ -546,6 +552,9 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs)
     rm.fate = MonFate::Alive;
     rm.deathMs = 0;
     rm.deathPlayTime = 0;
+    if (from == 0 && !rm.linkPartner.empty())
+        rm.linkSpared = rm.linkPartner;   // von Hand: der Spieler will es lebendig – derselbe Partner tötet es nicht nochmal
+    rm.linkPartner.clear();
     RunLogEntry e;
     e.ms = nowMs;
     e.playTime = run.playTime;
@@ -554,12 +563,13 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs)
     e.species = rm.species;
     e.nick = rm.nick;
     e.level = rm.level;
+    e.from = from;
     std::vector<RunLogEntry> ignored;
     add(ignored, e);
     return true;
 }
 
-bool RunTracker::markDead(const std::string& id, int64_t nowMs)
+bool RunTracker::markDead(const std::string& id, int64_t nowMs, const std::string& linkPartner)
 {
     auto it = have ? run.mons.find(id) : run.mons.end();
     if (it == run.mons.end() || it->second.fate != MonFate::Alive)
@@ -571,6 +581,7 @@ bool RunTracker::markDead(const std::string& id, int64_t nowMs)
     rm.deathPlayTime = run.playTime;
     rm.deathLevel = rm.level;
     rm.deathSpecies = rm.species;
+    rm.linkPartner = linkPartner;
     RunLogEntry e;
     e.ms = nowMs;
     e.playTime = run.playTime;
@@ -579,7 +590,7 @@ bool RunTracker::markDead(const std::string& id, int64_t nowMs)
     e.species = rm.species;
     e.nick = rm.nick;
     e.level = rm.level;
-    e.from = 1;                                      // von Hand markiert
+    e.from = linkPartner.empty() ? 1 : 2;            // 1 = von Hand markiert, 2 = Soul Link
     std::vector<RunLogEntry> ignored;
     add(ignored, e);
     return true;
@@ -631,8 +642,8 @@ std::string describeEntry(const RunLogEntry& e, const GameData& d)
     if (e.type == "starter") return "Starter: " + species(e.species) + lv;
     if (e.type == "gift") return "Erhalten: " + species(e.species) + lv + (e.met ? " in " + place(e.met) : "");
     if (e.type == "egg") return "Ei erhalten" + (e.met ? " in " + place(e.met) : "");
-    if (e.type == "death") return "Tod: " + name + lv + (e.from == 1 ? " – von Hand markiert" : "");
-    if (e.type == "revive") return "Tod zurückgenommen: " + name;
+    if (e.type == "death") return "Tod: " + name + lv + (e.from == 1 ? " – von Hand markiert" : e.from == 2 ? " – Soul Link (Partner gestorben)" : "");
+    if (e.type == "revive") return "Tod zurückgenommen: " + name + (e.from == 2 ? " – Soul Link (Partner lebt wieder)" : e.from == 3 ? " – vom Partner im Duo" : "");
     if (e.type == "hatch") return "Geschlüpft: " + species(e.species);
     if (e.type == "evolve") return "Entwickelt: " + (e.nick.empty() ? "" : e.nick + " – ") + species(e.from) + " → " + species(e.species);
     if (e.type == "level") return "Level: " + name + " " + std::to_string(e.from) + " → " + std::to_string(e.level);

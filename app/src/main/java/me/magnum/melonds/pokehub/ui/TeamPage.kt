@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -90,26 +91,22 @@ private class TeamState {
     var box by mutableIntStateOf(-1)                       // -1 = die Box, die im Spiel gerade offen ist
 
     // Schublade: offen/zu und welches Pokémon (Schlüssel + Stand beim Antippen, falls es danach verschwindet)
-    var detailOpen by mutableStateOf(false)
+    val sheet = HubSheetState()
     var detailKey by mutableStateOf("")
     var detailSnapshot by mutableStateOf<JsonObject?>(null)
     var confirmRevive by mutableStateOf(false)
     var confirmDead by mutableStateOf(false)               // Rückfrage „Als tot markieren?“ offen
-    var detailScroll = ScrollState(0)
-    var sheetDrag by mutableFloatStateOf(0f)              // wie weit die Schublade gerade nach unten gezogen ist (px)
 
     fun show(m: JsonObject) {
         detailSnapshot = m
         detailKey = m.str("key")
         confirmRevive = false
         confirmDead = false
-        detailScroll = ScrollState(0)
-        sheetDrag = 0f
-        detailOpen = true
+        sheet.show()
     }
 
     fun hide() {
-        detailOpen = false
+        sheet.hide()
         confirmRevive = false
         confirmDead = false
     }
@@ -187,7 +184,10 @@ fun TeamPage(entry: HubEntry, controller: PokeHubController) {
                         party.chunked(2).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEach { m ->
-                                    MonTile(m, deathOf(m), cap?.int("level"), onClick = { s.show(m) }, modifier = Modifier.weight(1f))
+                                    MonTile(
+                                        m, deathOf(m), cap?.int("level"), onClick = { s.show(m) }, modifier = Modifier.weight(1f),
+                                        mark = controller.duoLinks.obj("marks").obj(m.str("key")),
+                                    )
                                 }
                                 if (pair.size < 2)
                                     Spacer(Modifier.weight(1f))
@@ -234,26 +234,12 @@ fun TeamPage(entry: HubEntry, controller: PokeHubController) {
         // ── Details (Schublade von unten) ── Zurück-Geste schließt erst die Schublade, Tippen daneben auch.
         // Gezeigt wird immer der neueste Stand des Pokémon (KP im Kampf laufen mit), sonst der beim Antippen.
         val detail = (party + boxMons.filterNotNull() + daycare).firstOrNull { it.str("key") == s.detailKey } ?: s.detailSnapshot
-        BackHandler(enabled = s.detailOpen) { s.hide() }
-        if (s.detailOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) { detectTapGestures { s.hide() } }
-            )
-        }
-        AnimatedVisibility(
-            visible = s.detailOpen && detail != null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(180, easing = LinearOutSlowInEasing)) { it },
-            exit = slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it },
-        ) {
+        HubSheet(sheet = s.sheet, visible = detail != null, maxHeight = pageHeight * 0.88f, onDismiss = { s.hide() }) {
             if (detail != null) {
                 DetailSheet(
                     m = detail,
                     death = deathOf(detail),
                     s = s,
-                    maxHeight = pageHeight * 0.88f,
                     onRevive = { PokeHubNative.reviveMon(detail.str("key")); s.confirmRevive = false },
                     onMarkDead = { PokeHubNative.markDead(detail.str("key")); s.confirmDead = false },
                     onPokedex = {
@@ -383,7 +369,15 @@ private fun CapBox(cap: JsonObject) {
 // ── Kachel wie im Team-Menü des Spiels ──
 
 @Composable
-fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun MonTile(
+    mon: JsonObject,
+    death: JsonObject?,
+    capLevel: Int?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    mark: JsonObject? = null,   // Soul Link: { kind, text } – kein Partner / Partner nicht im Team (views::duoLinks marks)
+    partners: List<JsonObject> = emptyList(),   // Duo: Partner klein unten links (views::duoLinks partners; Shiny-Ziel hat zwei)
+) {
     val fainted = mon.bool("fainted")
     val isDead = death != null
     val fromBattle = mon.bool("fromBattle")
@@ -392,10 +386,12 @@ fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> 
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(14.dp)
     val c = HubColors
+    val marked = mark != null && !isDead
     val borderColor = when {
         isDead -> c.tint(c.window, DeadRed, 0.7f)
         fainted -> c.tint(c.window, FaintRed, 0.55f)
         fromBattle -> c.accent
+        marked -> c.warning
         else -> c.line
     }
     val top = when {
@@ -417,7 +413,7 @@ fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> 
                 .matchParentSize()
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(top, bottom)))
-                .border(if (fromBattle && !isDead) 2.dp else 1.dp, borderColor, shape)
+                .border(if ((fromBattle || marked) && !isDead) 2.dp else 1.dp, borderColor, shape)
                 .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
         )
         // Symbol auf einem Kreis (wie der Ball hinter dem Symbol im Spiel)
@@ -469,6 +465,17 @@ fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> 
         if (!egg && !isDead) {
             HpBar(mon, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp))
         }
+        // Duo: links neben den KP-Zahlen klein der Partner (Kette golden = Shiny-Link)
+        if (partners.isNotEmpty() && !isDead) {
+            Row(
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LinkMark(if (partners.any { it.str("link") == "shiny" }) "shiny" else "muted",
+                    width = 18.dp, height = 10.dp, ring = 8.dp)
+                partners.forEach { MiniIcon(it, width = 30.dp, height = 22.dp, grey = it.bool("dead")) }
+            }
+        }
         if (isDead) {
             Text(
                 text = "Gestorben mit Lv " + death.int("level"),
@@ -477,6 +484,28 @@ fun MonTile(mon: JsonObject, death: JsonObject?, capLevel: Int?, onClick: () -> 
                 color = c.tint(c.muted, DeadRed, 0.35f),
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
             )
+        }
+
+        // Soul Link: Hinweis auf dem oberen Rand (Nico: sonst merkt man ohne Paare-Ansicht nicht, dass der Partner fehlt)
+        if (marked) {
+            val pill = RoundedCornerShape(9.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-12).dp, y = (-9).dp)
+                    .clip(pill)
+                    .background(c.tint(c.window, c.warning, 0.28f))
+                    .border(1.dp, c.warning, pill)
+                    .padding(horizontal = 8.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = mark!!.str("text"),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = c.tint(c.text, c.warning, 0.55f),
+                    lineHeight = 14.sp,
+                )
+            }
         }
     }
 }
@@ -622,57 +651,14 @@ private fun ArrowButton(text: String, onClick: () -> Unit) {
     }
 }
 
-// ── Details ──
-
-/**
- * Schublade nach unten ziehen zum Schließen (Nico): Steht der Inhalt ganz oben, schiebt der restliche Zug nach unten
- * die Schublade mit dem Finger mit; zurück nach oben schiebt sie erst wieder hoch, dann scrollt der Inhalt. Beim
- * Loslassen: weit genug unten (≥ 120 dp) oder schnell nach unten gewischt → zu, sonst federt sie zurück.
- */
-@Composable
-private fun rememberSheetDrag(s: TeamState): NestedScrollConnection {
-    val density = LocalDensity.current
-    return remember(s, density) {
-        val closeDistance = with(density) { 120.dp.toPx() }
-        val closeSpeed = with(density) { 900.dp.toPx() }   // pro Sekunde
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && s.sheetDrag > 0f) {
-                    val used = maxOf(available.y, -s.sheetDrag)
-                    s.sheetDrag += used
-                    return Offset(0f, used)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0f && source == NestedScrollSource.UserInput) {
-                    s.sheetDrag += available.y
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (s.sheetDrag <= 0f)
-                    return Velocity.Zero
-                if (s.sheetDrag >= closeDistance || available.y >= closeSpeed)
-                    s.hide()   // fährt von der gezogenen Stelle aus nach unten raus
-                else
-                    animate(s.sheetDrag, 0f, animationSpec = tween(160)) { v, _ -> s.sheetDrag = v }
-                return available
-            }
-        }
-    }
-}
+// ── Details ── (Inhalt der Schublade; Rahmen, Griff und Runterziehen macht HubSheet)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailSheet(
+private fun ColumnScope.DetailSheet(
     m: JsonObject,
     death: JsonObject?,
     s: TeamState,
-    maxHeight: androidx.compose.ui.unit.Dp,
     onRevive: () -> Unit,
     onMarkDead: () -> Unit,
     onPokedex: () -> Unit,
@@ -680,62 +666,169 @@ private fun DetailSheet(
     val c = HubColors
     val egg = m.bool("egg")
     val types = LocalHubTypes.current
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    val dragToClose = rememberSheetDrag(s)
-    Column(
-        modifier = Modifier
-            .offset { IntOffset(0, s.sheetDrag.roundToInt()) }
-            .fillMaxWidth()
-            .heightIn(max = maxHeight)
-            .nestedScroll(dragToClose)
-            .clip(shape)
-            .background(c.window)
-            .border(1.dp, c.tint(c.line, c.accent, 0.4f), shape)   // klar abgesetzt, ohne Schleier dahinter
-            .verticalScroll(s.detailScroll)
-            .padding(start = HubDims.pad, end = HubDims.pad, top = 10.dp, bottom = HubDims.pad),
-        verticalArrangement = Arrangement.spacedBy(HubDims.gap),
-    ) {
-        // Griff
-        Box(
-            Modifier
-                .align(Alignment.CenterHorizontally)
-                .size(40.dp, 4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(c.line)
-        )
 
-        // Kopf: großes Sprite, Name, Art, Typen
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PixelSprite(
-                url = if (egg) iconUrl("egg") else spriteUrl(m.str("sprite"), m.bool("female")),
-                box = 96.dp,
-                filter = if (m.bool("fainted") || death != null) GreyFaint else null,
+    // Kopf: großes Sprite, Name, Art, Typen
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PixelSprite(
+            url = if (egg) iconUrl("egg") else spriteUrl(m.str("sprite"), m.bool("female")),
+            box = 96.dp,
+            filter = if (m.bool("fainted") || death != null) GreyFaint else null,
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(text = m.str("nick"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
+                GenderMark(if (egg) 2 else m.int("gender"))
+            }
+            Text(
+                text = if (egg) "Ei" else m.str("name") + (if (m.str("formName").isNotEmpty()) " (" + m.str("formName") + ")" else "") +
+                    " · Lv " + m.int("level") + (if (m.bool("shiny")) "  ✦" else ""),
+                fontSize = 13.sp,
+                color = c.muted,
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = m.str("nick"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
-                    GenderMark(if (egg) 2 else m.int("gender"))
-                }
-                Text(
-                    text = if (egg) "Ei" else m.str("name") + (if (m.str("formName").isNotEmpty()) " (" + m.str("formName") + ")" else "") +
-                        " · Lv " + m.int("level") + (if (m.bool("shiny")) "  ✦" else ""),
-                    fontSize = 13.sp,
-                    color = c.muted,
-                )
-                if (!egg) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        m.arr("types")?.forEach { t ->
-                            val id = (t as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: return@forEach
-                            TypeChip(typeId = id, text = types.nameOf(id).ifEmpty { "???" }, small = true)
-                        }
+            if (!egg) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    m.arr("types")?.forEach { t ->
+                        val id = (t as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: return@forEach
+                        TypeChip(typeId = id, text = types.nameOf(id).ifEmpty { "???" }, small = true)
                     }
                 }
             }
         }
+    }
 
-        // Tot laut Run: Hinweis + von Hand zurücknehmen (Nico: K.O. = sofort tot, aber rücknehmbar). Rückfrage in der
-        // Schublade statt eines Dialogs (ein Dialog ist ein eigenes Fenster über dem Spiel).
-        if (death != null) {
+    // Tot laut Run: Hinweis + von Hand zurücknehmen (Nico: K.O. = sofort tot, aber rücknehmbar). Rückfrage in der
+    // Schublade statt eines Dialogs (ein Dialog ist ein eigenes Fenster über dem Spiel).
+    if (death != null) {
+        val boxShape = RoundedCornerShape(12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(boxShape)
+                .background(c.tint(c.window, DeadRed, 0.22f))
+                .border(1.dp, c.tint(c.window, DeadRed, 0.7f), boxShape)
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (!s.confirmRevive) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (death.bool("soulLink")) "☠ Tot · Soul Link" else "☠ Tot") }
+                            append(" – gestorben mit Lv " + death.int("level") + " (Spielzeit " + death.str("time") + ")")
+                        },
+                        fontSize = 13.sp,
+                        color = c.text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextAction("Zurücknehmen", ReviveRed) { s.confirmRevive = true }
+                }
+            } else {
+                Text(text = "Tod zurücknehmen?", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    text = m.str("nick") + " gilt dann wieder als lebendig. " +
+                        if (death.bool("soulLink")) "Es ist im Soul Link mit seinem Partner gestorben – zurückgenommen bleibt es am " +
+                            "Leben, auch wenn der Partner tot bleibt."
+                        else "Nur machen, wenn der K.O. nicht zählen soll.",
+                    fontSize = 14.sp,
+                    color = c.text,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Row(modifier = Modifier.align(Alignment.End)) {
+                    TextAction("Abbrechen", c.muted) { s.confirmRevive = false }
+                    TextAction("Zurücknehmen", ReviveRed, onRevive)
+                }
+            }
+        }
+    }
+
+    // KP + Status
+    if (!egg && death == null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HpBar(m, Modifier.weight(1f))
+            StatusBadge(if (m.bool("fainted")) "K.O." else m.str("status"))
+        }
+    }
+
+    // Eckdaten
+    if (!egg) {
+        val level = m.int("level")
+        val expNext = m.dbl("expNext")
+        val toNext = if (expNext > 0) maxOf(0.0, expNext - m.dbl("exp")).toLong().toString() else "—"
+        Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Fact("Item", m.str("item").ifEmpty { "—" }, Modifier.weight(1f).fillMaxHeight())
+            Fact("Wesen", m.str("nature").ifEmpty { "—" }, Modifier.weight(1f).fillMaxHeight())
+        }
+        Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Fact("Fähigkeit", m.str("ability").ifEmpty { "—" }, Modifier.weight(1f).fillMaxHeight())
+            Fact("EP bis Lv " + minOf(100, level + 1), toNext, Modifier.weight(1f).fillMaxHeight())
+        }
+
+        // Attacken
+        Kicker("Attacken")
+        m.arr("moves").objects().forEach { mv ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .size(6.dp, 24.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(HubTypeColors.of(mv.int("type")))
+                )
+                Text(text = mv.str("name"), fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f))
+                Text(
+                    text = "AP " + mv.int("pp") + "/" + mv.int("maxPp"),
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (mv.int("pp") == 0) FaintRed else c.muted,
+                )
+            }
+        }
+    }
+
+    // Fang
+    Kicker("Fang")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val ballKey = m.str("ballKey")
+        if (ballKey.isNotEmpty())
+            PixelSprite(url = itemSpriteUrl(ballKey), box = 32.dp)
+        Text(
+            text = buildAnnotatedString {
+                val parts = mutableListOf<() -> Unit>()
+                val eggLoc = m.str("eggLocation")
+                val metLoc = m.str("metLocation")
+                fun bold(t: String) = withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t) }
+                if (eggLoc.isNotEmpty()) parts += { append("Ei aus "); bold(eggLoc) }
+                if (metLoc.isNotEmpty()) parts += { append(if (eggLoc.isNotEmpty()) "geschlüpft in " else "gefangen in "); bold(metLoc) }
+                if (eggLoc.isEmpty() && m.int("metLevel") > 0) parts += { append("mit Lv " + m.int("metLevel")) }
+                if (m.str("ball").isNotEmpty()) parts += { append("im " + m.str("ball")) }
+                if (m.str("metDate").isNotEmpty()) parts += { append("am " + m.str("metDate")) }
+                if (parts.isEmpty()) append("—")
+                parts.forEachIndexed { i, p -> if (i > 0) append(" "); p() }
+            },
+            fontSize = 13.sp,
+            color = c.text,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Text(
+        text = "Trainer: " + m.str("ot").ifEmpty { "?" } + " (ID " + (m.int("tid").takeIf { it > 0 }?.toString() ?: "?") + ")",
+        fontSize = 12.sp,
+        color = c.muted,
+    )
+
+    if (!egg) {
+        Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            TextAction("Im Pokédex ansehen", c.accent, onPokedex)
+        }
+    }
+
+    // Von Hand als tot markieren – für Tote aus der Zeit vor der App (der Grundstand hält alle für lebendig).
+    // Bewusst unauffällig ganz unten, mit Rückfrage wie beim Zurücknehmen.
+    if (!egg && death == null) {
+        if (!s.confirmDead) {
+            Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                TextAction("Als tot markieren", c.tint(c.muted, DeadRed, 0.5f)) { s.confirmDead = true }
+            }
+        } else {
             val boxShape = RoundedCornerShape(12.dp)
             Column(
                 modifier = Modifier
@@ -746,145 +839,17 @@ private fun DetailSheet(
                     .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (!s.confirmRevive) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("☠ Tot") }
-                                append(" – gestorben mit Lv " + death.int("level") + " (Spielzeit " + death.str("time") + ")")
-                            },
-                            fontSize = 13.sp,
-                            color = c.text,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextAction("Zurücknehmen", ReviveRed) { s.confirmRevive = true }
-                    }
-                } else {
-                    Text(text = "Tod zurücknehmen?", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(top = 4.dp))
-                    Text(
-                        text = m.str("nick") + " gilt dann wieder als lebendig. Nur machen, wenn der K.O. nicht zählen soll.",
-                        fontSize = 14.sp,
-                        color = c.text,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Row(modifier = Modifier.align(Alignment.End)) {
-                        TextAction("Abbrechen", c.muted) { s.confirmRevive = false }
-                        TextAction("Zurücknehmen", ReviveRed, onRevive)
-                    }
-                }
-            }
-        }
-
-        // KP + Status
-        if (!egg && death == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HpBar(m, Modifier.weight(1f))
-                StatusBadge(if (m.bool("fainted")) "K.O." else m.str("status"))
-            }
-        }
-
-        // Eckdaten
-        if (!egg) {
-            val level = m.int("level")
-            val expNext = m.dbl("expNext")
-            val toNext = if (expNext > 0) maxOf(0.0, expNext - m.dbl("exp")).toLong().toString() else "—"
-            Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Fact("Item", m.str("item").ifEmpty { "—" }, Modifier.weight(1f).fillMaxHeight())
-                Fact("Wesen", m.str("nature").ifEmpty { "—" }, Modifier.weight(1f).fillMaxHeight())
-            }
-            Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Fact("Fähigkeit", m.str("ability").ifEmpty { "—" }, Modifier.weight(1f).fillMaxHeight())
-                Fact("EP bis Lv " + minOf(100, level + 1), toNext, Modifier.weight(1f).fillMaxHeight())
-            }
-
-            // Attacken
-            Kicker("Attacken")
-            m.arr("moves").objects().forEach { mv ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier
-                            .size(6.dp, 24.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(HubTypeColors.of(mv.int("type")))
-                    )
-                    Text(text = mv.str("name"), fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f))
-                    Text(
-                        text = "AP " + mv.int("pp") + "/" + mv.int("maxPp"),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (mv.int("pp") == 0) FaintRed else c.muted,
-                    )
-                }
-            }
-        }
-
-        // Fang
-        Kicker("Fang")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val ballKey = m.str("ballKey")
-            if (ballKey.isNotEmpty())
-                PixelSprite(url = itemSpriteUrl(ballKey), box = 32.dp)
-            Text(
-                text = buildAnnotatedString {
-                    val parts = mutableListOf<() -> Unit>()
-                    val eggLoc = m.str("eggLocation")
-                    val metLoc = m.str("metLocation")
-                    fun bold(t: String) = withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t) }
-                    if (eggLoc.isNotEmpty()) parts += { append("Ei aus "); bold(eggLoc) }
-                    if (metLoc.isNotEmpty()) parts += { append(if (eggLoc.isNotEmpty()) "geschlüpft in " else "gefangen in "); bold(metLoc) }
-                    if (eggLoc.isEmpty() && m.int("metLevel") > 0) parts += { append("mit Lv " + m.int("metLevel")) }
-                    if (m.str("ball").isNotEmpty()) parts += { append("im " + m.str("ball")) }
-                    if (m.str("metDate").isNotEmpty()) parts += { append("am " + m.str("metDate")) }
-                    if (parts.isEmpty()) append("—")
-                    parts.forEachIndexed { i, p -> if (i > 0) append(" "); p() }
-                },
-                fontSize = 13.sp,
-                color = c.text,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Text(
-            text = "Trainer: " + m.str("ot").ifEmpty { "?" } + " (ID " + (m.int("tid").takeIf { it > 0 }?.toString() ?: "?") + ")",
-            fontSize = 12.sp,
-            color = c.muted,
-        )
-
-        if (!egg) {
-            Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                TextAction("Im Pokédex ansehen", c.accent, onPokedex)
-            }
-        }
-
-        // Von Hand als tot markieren – für Tote aus der Zeit vor der App (der Grundstand hält alle für lebendig).
-        // Bewusst unauffällig ganz unten, mit Rückfrage wie beim Zurücknehmen.
-        if (!egg && death == null) {
-            if (!s.confirmDead) {
-                Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    TextAction("Als tot markieren", c.tint(c.muted, DeadRed, 0.5f)) { s.confirmDead = true }
-                }
-            } else {
-                val boxShape = RoundedCornerShape(12.dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(boxShape)
-                        .background(c.tint(c.window, DeadRed, 0.22f))
-                        .border(1.dp, c.tint(c.window, DeadRed, 0.7f), boxShape)
-                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(text = "Als tot markieren?", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(top = 4.dp))
-                    Text(
-                        text = m.str("nick") + " zählt dann als gestorben (Friedhof), wie nach einem K.O. – z. B. wenn es " +
-                            "schon vor der App gestorben ist. Lässt sich zurücknehmen.",
-                        fontSize = 14.sp,
-                        color = c.text,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Row(modifier = Modifier.align(Alignment.End)) {
-                        TextAction("Abbrechen", c.muted) { s.confirmDead = false }
-                        TextAction("Als tot markieren", ReviveRed, onMarkDead)
-                    }
+                Text(text = "Als tot markieren?", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    text = m.str("nick") + " zählt dann als gestorben (Friedhof), wie nach einem K.O. – z. B. wenn es " +
+                        "schon vor der App gestorben ist. Lässt sich zurücknehmen.",
+                    fontSize = 14.sp,
+                    color = c.text,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Row(modifier = Modifier.align(Alignment.End)) {
+                    TextAction("Abbrechen", c.muted) { s.confirmDead = false }
+                    TextAction("Als tot markieren", ReviveRed, onMarkDead)
                 }
             }
         }
@@ -913,7 +878,7 @@ private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
 
 /** Flacher Text-Knopf (wie QML Button flat) */
 @Composable
-private fun TextAction(text: String, color: Color, onClick: () -> Unit) {
+fun TextAction(text: String, color: Color, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .height(40.dp)

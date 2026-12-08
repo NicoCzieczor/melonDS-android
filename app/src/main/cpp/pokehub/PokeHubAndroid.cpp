@@ -3,6 +3,8 @@
 #include "pokehub/PokeHubAndroid.h"
 
 #include <chrono>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -68,6 +70,10 @@ uint64_t g_duoLinksSeen = 0;                  // Soul-Link-Paare (7d): Client- u
 uint64_t g_duoLinksSeenData = 0;              // gebaut wurden …
 uint64_t g_duoLinksRevision = 0;              // … und eine eigene Revision, die nur bei anderem Ergebnis steigt
 std::string g_duoLinksJson = "null";
+
+// Soul-Link-Tod (Tod = Tod, 08.12.2026) – nur im Duo-Thread (duoTick) benutzt, deshalb ohne Sperre
+uint64_t g_fatesClientSeen = 0, g_fatesRunSeen = 0;   // Stand, für den zuletzt geprüft wurde
+std::map<std::string, long long> g_fatesQueued;       // Schlüssel → wann eingereiht (nicht doppelt, bis der Run es hat)
 
 nuzlocke::Session* sessionFor(int id)
 {
@@ -435,6 +441,48 @@ std::string viewJson(const std::string& name, const std::string& argsJson)
 
 // ── Duo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+namespace {
+
+// Stirbt im Duo ein Pokémon, stirbt sein Partner mit – ohne Bestätigen (Nico, 08.12.2026). Jede App trägt das für ihr
+// eigenes Pokémon in ihren Run ein (Team-Seite, Friedhof, Verlauf); lebt der Partner wieder, lebt es wieder mit.
+// Was zu tun ist, entscheidet der Kern (duo::soulLinkFates), hier wird es nur in die Run-Warteschlange gegeben.
+void soulLinkTick(nuzlocke::Session& session, long long nowMs)
+{
+    const uint64_t runRev = session.runRevision();
+    nuzlocke::duo::Shared shared;
+    int slot = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo || !g_duo->inSession())
+            return;
+        const uint64_t rev = g_duo->revision();
+        if (rev == g_fatesClientSeen && runRev == g_fatesRunSeen)
+            return;
+        g_fatesClientSeen = rev;
+        g_fatesRunSeen = runRev;
+        slot = g_duo->mySlot();
+        shared = g_duo->shared();
+    }
+    const std::shared_ptr<const nuzlocke::RunState> run = session.run();
+    if (!run)
+        return;
+    for (auto it = g_fatesQueued.begin(); it != g_fatesQueued.end();)
+        it = nowMs - it->second > 10000 ? g_fatesQueued.erase(it) : std::next(it);
+
+    const nuzlocke::duo::LinkFates f = nuzlocke::duo::soulLinkFates(shared, slot, *run);
+    for (const auto& [key, partner] : f.kill)
+        if (g_fatesQueued.emplace(key, nowMs).second)
+            session.soulLinkDeath(key, partner);
+    for (const std::string& key : f.revive)
+        if (g_fatesQueued.emplace(key, nowMs).second)
+            session.soulLinkRevive(key, 2);
+    for (const std::string& key : f.reviveAsked)   // der Partner hat den Tod im Duo zurückgenommen
+        if (g_fatesQueued.emplace(key, nowMs).second)
+            session.soulLinkRevive(key, 3);
+}
+
+} // namespace
+
 void duoTick(long long nowMs)
 {
     // Eigene Seite neu bauen, wenn es einen neuen Live- oder Run-Stand gibt – nur aus der laufenden Spielstand-Kopie
@@ -442,17 +490,21 @@ void duoTick(long long nowMs)
     nuzlocke::Session& session = g_sessions[0];
     const uint64_t liveRev = session.liveRevision();
     const uint64_t runRev = session.runRevision();
+    bool unchanged = false;
     {
         std::lock_guard<std::mutex> lock(g_duoMutex);
         if (!g_duo)
             return;
-        if (liveRev == g_duoLiveSeen && runRev == g_duoRunSeen)
-        {
+        unchanged = liveRev == g_duoLiveSeen && runRev == g_duoRunSeen;
+        if (unchanged)
             g_duo->tick(nowMs);
-            return;
-        }
         g_duoLiveSeen = liveRev;
         g_duoRunSeen = runRev;
+    }
+    if (unchanged)
+    {
+        soulLinkTick(session, nowMs);   // erst nach dem Freigeben – sperrt g_duoMutex selbst (nicht rekursiv!)
+        return;
     }
 
     std::shared_ptr<const nuzlocke::GameData> data;
@@ -475,10 +527,13 @@ void duoTick(long long nowMs)
             battle = battle || b;
     }
 
-    std::lock_guard<std::mutex> lock(g_duoMutex);
-    if (side)
-        g_duo->setMySide(*side, battle);
-    g_duo->tick(nowMs);
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (side)
+            g_duo->setMySide(*side, battle);
+        g_duo->tick(nowMs);
+    }
+    soulLinkTick(session, nowMs);
 }
 
 std::string duoTakeRequests()
@@ -619,6 +674,65 @@ std::string duoLinksJson()
     duoLinksRevision();
     std::lock_guard<std::mutex> lock(g_duoMutex);
     return g_duoLinksJson;
+}
+
+bool duoLinkAction(const std::string& act, const std::string& a, const std::string& b)
+{
+    std::lock_guard<std::mutex> lock(g_duoMutex);
+    if (!g_duo || !g_duo->inSession())
+        return false;
+    const auto edit = nuzlocke::duo::linkAction(g_duo->shared(), act, a, b);
+    if (!edit)
+    {
+        nuzlocke::Log::write("Paar ändern nicht erlaubt: " + act + " " + a + (b.empty() ? "" : " " + b));
+        return false;
+    }
+    g_duo->setPins(edit->pins, edit->locks);
+    return true;
+}
+
+bool duoFateAction(const std::string& act, const std::string& a, const std::string& b)
+{
+    std::optional<nuzlocke::duo::FateEdit> edit;
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo || !g_duo->inSession())
+            return false;
+        edit = nuzlocke::duo::fateAction(g_duo->shared(), g_duo->mySlot(), act, a, b);
+        if (!edit)
+        {
+            nuzlocke::Log::write("Tod im Duo – nichts zu tun: " + act + " " + a + (b.empty() ? "" : " " + b));
+            return false;
+        }
+        if (!edit->revives.empty())
+            g_duo->requestRevives(edit->revives);
+    }
+    // Eigene Pokémon über die Run-Warteschlange (wie auf der Team-Seite) – außerhalb der Duo-Sperre
+    nuzlocke::Session& session = g_sessions[0];
+    for (const std::string& key : edit->killOwn)
+        session.markDead(key);
+    for (const std::string& key : edit->reviveOwn)
+        session.reviveMon(key);
+    return true;
+}
+
+std::string duoPickJson(const std::string& key)
+{
+    std::shared_ptr<const nuzlocke::GameData> data;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        data = shownDataLocked();
+    }
+    nuzlocke::duo::Shared shared;
+    int slot = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo || !data || !g_duo->inSession())
+            return "{}";
+        slot = g_duo->mySlot();
+        shared = g_duo->shared();
+    }
+    return dump(nuzlocke::views::duoPick(*data, shared, slot, key));
 }
 
 } // namespace pokehub

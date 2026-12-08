@@ -110,6 +110,8 @@ public:
     void setMySide(const Side& side, bool inBattle);
     // Paare ändern (soul::link usw. auf einer Kopie von shared().pins); Locks kommen nur dazu, nie weg
     void setPins(const soul::Pins& pins, const std::set<std::string>& locks);
+    // „Tod zurücknehmen“ für Pokémon des Partners (duo::fateAction → FateEdit::revives) – kommen nur dazu
+    void requestRevives(const std::map<std::string, long long>& revives);
 
     // ── Eingaben der Plattform ──
     void tick(long long nowMs);             // regelmäßig (≈ 250 ms), auch ohne Session; zuerst aufrufen

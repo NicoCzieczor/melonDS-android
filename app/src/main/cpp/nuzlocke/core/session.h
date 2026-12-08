@@ -70,6 +70,11 @@ public:
     // nächsten Lesen, in der Reihenfolge der Aufrufe)
     void reviveMon(const std::string& id);
     void markDead(const std::string& id);
+    // Soul Link (Nico, 08.12.2026: „Tod = Tod“): stirbt mit, weil der Partner partnerKey gestorben ist – bzw. lebt
+    // wieder (from 2 = der Partner lebt wieder, 3 = der Partner hat den Tod im Duo zurückgenommen). Gleiche
+    // Warteschlange wie oben.
+    void soulLinkDeath(const std::string& id, const std::string& partnerKey);
+    void soulLinkRevive(const std::string& id, int from = 2);
 
     static constexpr uint64_t READ_EVERY = 15;   // Frames zwischen zwei Lesevorgängen (≈ 0,25 s)
 
@@ -102,7 +107,14 @@ private:
 
     std::shared_ptr<const GameData> gameData;
     std::string runDir;
-    std::vector<std::pair<std::string, bool>> fateQueue;   // (Schlüssel, true = tot markieren / false = zurücknehmen)
+    struct FateChange
+    {
+        std::string id;
+        bool dead = false;                     // true = tot markieren, false = zurücknehmen
+        std::string linkPartner;               // tot: Soul Link wegen dieses Partners ("" = von Hand)
+        int reviveFrom = 0;                    // zurücknehmen: RunLogEntry::from (0 von Hand, 2 Soul Link, 3 Duo)
+    };
+    std::vector<FateChange> fateQueue;
     std::shared_ptr<const RunState> runNow;
     std::atomic<uint64_t> runRev{0};
     RunTracker tracker;                        // nur im Worker (nach dem Ende des Workers: Destruktor)

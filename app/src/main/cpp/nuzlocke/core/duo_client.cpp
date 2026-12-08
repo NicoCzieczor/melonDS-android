@@ -368,6 +368,25 @@ void Client::setPins(const soul::Pins& pins, const std::set<std::string>& locks)
     step();
 }
 
+void Client::requestRevives(const std::map<std::string, long long>& revives)
+{
+    if (!inSession())
+        return;
+    bool changed = false;
+    for (const auto& [key, ms] : revives)
+        if (shared_.revives[key] < ms)
+        {
+            shared_.revives[key] = ms;
+            changed = true;
+        }
+    if (!changed)
+        return;
+    markDirty(PIN_DELAY);
+    persistDirty_ = true;
+    bump();
+    step();
+}
+
 bool Client::partnerOnline() const
 {
     if (!chanJoined_ || (slot_ != 1 && slot_ != 2))

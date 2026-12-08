@@ -33,8 +33,21 @@ object DuoNative {
     /** Steigt nur, wenn sich die Soul-Link-Paare ändern (nicht bei KP-Änderungen) – zum Pollen nach [revision] */
     external fun linksRevision(): Long
 
-    /** Soul-Link-Paare (core/hub_views views::duoLinks): { todo, pairs, sections, ignored } oder „null“ */
+    /** Soul-Link-Paare (core/hub_views views::duoLinks): { todo, pairs, rows, byKey, partners, marks, open, check, box, graves, … } oder „null“ */
     fun linksJson(): String = String(linksJsonBytes(), Charsets.UTF_8)
+
+    /** Paar ändern (core/duo_state duo::linkAction): confirm|link|unlink|none|ignore|restore; false = nicht erlaubt.
+     *  Nur über [DuoTransport.linkAction] (Duo-Thread). */
+    fun linkAction(act: String, a: String, b: String): Boolean =
+        linkActionBytes(act.toByteArray(Charsets.UTF_8), a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
+
+    /** Tod im Duo (core/duo_state duo::fateAction): kill | revive; false = nichts zu tun. Nur über
+     *  [DuoTransport.fateAction] (Duo-Thread). */
+    fun fateAction(act: String, a: String, b: String): Boolean =
+        fateActionBytes(act.toByteArray(Charsets.UTF_8), a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
+
+    /** „Partner wählen“ für [key] (views::duoPick): { self, loc, current, groups } oder {} – beliebiger Thread */
+    fun pickJson(key: String): String = String(pickJsonBytes(key.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
 
     private external fun takeRequestsBytes(): ByteArray
     private external fun httpDoneBytes(id: Int, status: Int, body: ByteArray)
@@ -45,4 +58,7 @@ object DuoNative {
     private external fun clearErrorNative()
     private external fun pageJsonBytes(): ByteArray
     private external fun linksJsonBytes(): ByteArray
+    private external fun linkActionBytes(act: ByteArray, a: ByteArray, b: ByteArray): Boolean
+    private external fun pickJsonBytes(key: ByteArray): ByteArray
+    private external fun fateActionBytes(act: ByteArray, a: ByteArray, b: ByteArray): Boolean
 }

@@ -89,5 +89,13 @@ std::string duoPageJson();
 // jeder KP-Änderung des Partners); JSON „null“ ohne Session/Partner
 uint64_t duoLinksRevision();
 std::string duoLinksJson();
+// Paar ändern (7d2): duo::linkAction(act, a, b) → Pins/Locks an den Client (wird gespeichert und geteilt).
+// false = nicht erlaubt (festes Paar, unbekannt …). Aus dem Duo-Thread.
+bool duoLinkAction(const std::string& act, const std::string& a, const std::string& b);
+// Tod im Duo (08.12.2026): duo::fateAction(act = kill|revive, a, b) – eigene Pokémon sofort im Run, die des Partners
+// als Auftrag (Shared::revives), den seine App ausführt. false = nichts zu tun. Aus dem Duo-Thread.
+bool duoFateAction(const std::string& act, const std::string& a, const std::string& b);
+// „Partner wählen“ für key (views::duoPick), {} = geht nicht. Beliebiger Thread.
+std::string duoPickJson(const std::string& key);
 
 } // namespace pokehub

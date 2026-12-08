@@ -84,6 +84,20 @@ object DuoTransport {
     fun leave() = post { DuoNative.leave(); drain() }
     fun clearError() = post { DuoNative.clearError(); drain() }
 
+    /** Tod im Duo: als tot markieren / zurücknehmen (für beide Seiten) – eigenes über den Run, Partner per Auftrag */
+    fun fateAction(act: String, a: String, b: String = "") = post {
+        if (!DuoNative.fateAction(act, a, b))
+            Log.w(TAG, "Tod im Duo – nichts zu tun: $act $a $b")
+        drain()
+    }
+
+    /** Paar ändern (7d2) – Ergebnis wird gespeichert und geteilt; die Oberfläche sieht es über linksRevision */
+    fun linkAction(act: String, a: String, b: String = "") = post {
+        if (!DuoNative.linkAction(act, a, b))
+            Log.w(TAG, "Paar ändern abgelehnt: $act $a $b")
+        drain()
+    }
+
     private fun post(block: () -> Unit) = duo.execute { guarded(block) }
 
     // Eine Ausnahme darf den Duo-Thread nie beenden (ein geplanter Takt würde sonst still aufhören)
