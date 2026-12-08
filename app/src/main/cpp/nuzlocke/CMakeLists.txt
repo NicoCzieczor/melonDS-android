@@ -8,6 +8,7 @@ add_library(nuzlocke_core STATIC
     core/catch_calc.cpp
     core/damage_calc.cpp
     core/duo_client.cpp
+    core/duo_host.cpp
     core/duo_state.cpp
     core/game_data.cpp
     core/games.cpp

@@ -65,7 +65,7 @@ void markDead(int instanceId, const std::string& key);
 // Spieldaten, args als JSON-Text. Ergebnis JSON (UTF-8), bei Fehler { error }. Beliebiger Thread.
 std::string viewJson(const std::string& name, const std::string& argsJson);
 
-// ── Duo (Phase 7c): core/duo_client, Netz macht Kotlin (DuoTransport, OkHttp) ──
+// ── Duo (Phase 7): core/duo_host (gleich wie Windows), Netz macht Kotlin (DuoTransport, OkHttp) ──
 // Alle Eingaben kommen aus dem Duo-Thread von DuoTransport (Reihenfolge!), duoRevision/duoPageJson aus jedem Thread.
 
 // Takt (≈ 250 ms, Unix-ms): baut bei neuem Live- oder Run-Stand die eigene Seite neu (nur wenn die Spielzeit läuft)
