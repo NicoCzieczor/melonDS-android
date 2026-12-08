@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -61,16 +63,18 @@ import me.magnum.melonds.pokehub.DuoTransport
 /**
  * PokéHub Emu, Duo (Phase 7c, Teil 1): Session erstellen oder per Code beitreten, Code teilen, beide Teams live
  * (KP des Partners auch im Kampf). Daten: [PokeHubController.duo] = core/hub_views views::duoPage.
- * Paare, Warnungen und Partner wählen kommen in 7d.
+ * 7d: Umschalter Teams | Paare (Soul-Link-Paare, [PairsView]).
  */
 private class DuoState {
     var code by mutableStateOf("")
     var codeTouched = false              // Feld einmal mit dem letzten Code vorbelegt
     var confirmLeave by mutableStateOf(false)
+    var view by mutableStateOf("teams")   // "teams" | "pairs" (Soul-Link-Paare, 7d)
 }
 
 private val OnlineGreen = Color(0xFF50E880)
 private val ErrorRed = Color(0xFFFF8F9F)
+private val VIEWS = listOf(SegOption("teams", "Teams"), SegOption("pairs", "Paare"))
 
 @Composable
 fun DuoPage(entry: HubEntry, controller: PokeHubController) {
@@ -223,13 +227,8 @@ private fun InSession(s: DuoState, page: JsonObject?, status: JsonObject?, mySlo
     HubCard {
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(text = "SESSION-CODE", fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, color = HubColors.accent)
-            Text(
-                text = code,
-                fontSize = 38.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 8.sp,
-                color = HubColors.text,
+            CodeText(
+                code = code,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { copyCode(context, code) }
@@ -258,6 +257,22 @@ private fun InSession(s: DuoState, page: JsonObject?, status: JsonObject?, mySlo
         }
     }
 
+    // Teams | Paare – Paare gibt es erst, wenn beide Seiten da sind
+    val links = controller.duoLinks
+    if (partner != null && me != null && links != null) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Segmented(options = VIEWS, current = s.view, onPick = { s.view = it })
+        }
+        if (s.view == "pairs") {
+            PairsView(links, partnerName = partner.str("name").ifEmpty { "Partner" })
+            LeaveSession(s, code)
+            return
+        }
+        val todo = links.int("todo")
+        if (todo > 0)
+            TodoHint(todo) { s.view = "pairs" }
+    }
+
     // Partner zuerst (sein Team ist das Neue – das eigene steht auch auf der Team-Seite)
     if (partner == null) {
         Hint("Schick deinem Partner den Code. Sobald er beitritt, erscheint hier sein Team.")
@@ -270,8 +285,12 @@ private fun InSession(s: DuoState, page: JsonObject?, status: JsonObject?, mySlo
     } else {
         TeamBlock(me, title = me.str("name").ifEmpty { "Du" } + " (du)", live = online, battle = controller.live.bool("inBattle"), controller = controller)
     }
+    LeaveSession(s, code)
+}
 
-    // Unten, unauffällig: verlassen (mit Rückfrage)
+/** Unten, unauffällig: verlassen (mit Rückfrage) */
+@Composable
+private fun LeaveSession(s: DuoState, code: String) {
     Spacer(Modifier.height(8.dp))
     if (!s.confirmLeave) {
         Text(
@@ -347,6 +366,34 @@ private fun TeamBlock(side: JsonObject, title: String, live: Boolean, battle: Bo
 }
 
 // ── Bausteine ──
+
+/**
+ * Session-Code groß zum Ablesen. Codes enthalten O und 0 (Server-Alphabet 0–9/A–Z), und die Monospace-Schrift von
+ * Android (Droid Sans Mono) zeichnet beide fast gleich → die Null bekommt einen Schrägstrich.
+ */
+@Composable
+private fun CodeText(code: String, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        code.forEach { ch ->
+            Text(
+                text = ch.toString(),
+                fontSize = 38.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = HubColors.text,
+                modifier = if (ch != '0') Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    drawLine(
+                        color = HubColors.text,
+                        start = Offset(size.width * 0.74f, size.height * 0.27f),
+                        end = Offset(size.width * 0.26f, size.height * 0.73f),
+                        strokeWidth = 3.dp.toPx(),
+                    )
+                },
+            )
+        }
+    }
+}
 
 @Composable
 private fun Presence(text: String, on: Boolean) {

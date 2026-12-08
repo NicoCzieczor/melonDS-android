@@ -15,6 +15,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -85,13 +86,32 @@ struct Shared
 
 // Paarbildung über beide Seiten (A = Platz 1). Pins auf verschwundene Pokémon zählen nicht – der Partner wird
 // wieder frei und darf automatisch verknüpft werden („Verschwunden ≠ Verlust“). Fehlt eine Seite, ist sie leer.
+// Feste Paare (locks, z. B. Shiny) gelten, solange beide da sind, und schlagen jeden Pin – auch wenn beide Spieler
+// gleichzeitig etwas ändern.
 struct Links
 {
     std::vector<soul::Entry> A, B;
     soul::Pins pins;                // die tatsächlich benutzten Pins
     soul::Result result;
+    std::map<std::string, std::string> locked;   // feste Paare, die gerade gelten: Schlüssel → Partner (beide Richtungen)
 };
 Links computeLinks(const Shared& s);
+
+// Paar ändern (Oberfläche; beide Spieler dürfen alle Paare ändern, wie Hub). act:
+//   "confirm" a b – „zu prüfen“ bestätigen (a und b müssen gerade ein Paar sein)
+//   "link" a b    – a und b verknüpfen (Partner wählen); bisherige Partner werden „ohne Partner“. Ist einer der beiden
+//                   Shiny, wird das Paar fest (locks) – danach geht keine Aktion mehr an die beiden (Nico, 07.12.2026)
+//   "unlink" a b  – Paar trennen, beide ohne Partner
+//   "none" a      – a ohne Partner (trennt ein bestehendes Paar)
+//   "ignore" a    – a gehört nicht zum Run
+//   "restore" a   – a zurück auf automatisch
+// nullopt = nicht erlaubt: unbekannter Schlüssel (auch Verschwundene), festes Paar, b nicht auf der anderen Seite.
+struct LinkEdit
+{
+    soul::Pins pins;
+    std::set<std::string> locks;
+};
+std::optional<LinkEdit> linkAction(const Shared& s, const std::string& act, const std::string& a, const std::string& b = {});
 
 nlohmann::json sharedToJson(const Shared& s);
 // nullopt: kein Stand dieser App – Website-Session (team1, box1 …) oder kein Objekt. {} = leerer Stand.

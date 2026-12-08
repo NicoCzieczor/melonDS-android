@@ -73,6 +73,23 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 // zieht alle ≤ 30 s nach – ein Vergleich damit würde flackern).
 json duoPage(const GameData& d, const json& status, const duo::Shared& shared, int mySlot, const duo::LiveTeam* partnerLive);
 
+// Soul-Link-Paare (7d), Abschnitte wie Hub SaveViewer linkRows – das eigene Pokémon steht immer unter „me“:
+// { todo: Anzahl zu klären, pairs: Anzahl Paare,
+//   sections: [{ key: death|teamDiff|teamSolo|team|box|grave|solo, title, hint, todo, rows: [Zeile] }] (nur nicht leere),
+//   ignored: [Chip + { mine }] }
+// Zeile = { id, type: pair|solo, state: ok|death|team|dead|solo, loc, src: auto|check|manual|locked|"", srcText,
+//           me: Chip | null, partner: Chip | null, note, markDead: Schlüssel des eigenen Pokémon, das laut Soul Link
+//           mitsterben muss | "" }
+// Chip = { key, nick, species, form, sprite, female, egg, level, shiny, dead, where }
+// null ohne Session oder solange eine Seite fehlt.
+json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot);
+
+// „Partner wählen“ für das Pokémon key (eigenes oder das des Partners), Kandidaten von der anderen Seite wie Hub
+// openPicker: { self: Chip + { mine }, loc, current: Chip | null,
+//   groups: [{ title, items: [Chip + { sub, lock }] }] } – lock = das Paar wird fest (einer ist Shiny).
+// {} = geht nicht (unbekannt, verschwunden, festes Paar, keine Session).
+json duoPick(const GameData& d, const duo::Shared& shared, int mySlot, const std::string& key);
+
 // ── Nachschlagen (Typen, Pokédex, Fangrate, Schaden) ────────────────────────────────────────────────────────────
 
 // [{ id, key, de, en }] – nur echte Typen (ohne „???“)

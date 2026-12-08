@@ -20,6 +20,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
+#include <set>
 
 namespace nuzlocke {
 namespace views {
@@ -682,6 +684,326 @@ json duoPage(const GameData& d, const json& status, const duo::Shared& shared, i
     if (const auto& partner = shared.sides[size_t(other - 1)])
         out["partner"] = duoSide(d, *partner, other, partnerLive);
     return out;
+}
+
+// ── Soul-Link-Paare (7d) ────────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Kleine Karte eines Pokémon für Paar-Zeilen und die Partner-Auswahl
+json duoChip(const GameData& d, const duo::Mon& m)
+{
+    const bool known = validSpecies(d, m.species);
+    const int form = d.formIndex(m.species, m.form);
+    std::string sprite = std::to_string(m.species);
+    if (known && form >= 0)
+        sprite = d.species[m.species].forms[size_t(form)].sprite;
+    const bool dead = m.fate == "dead";
+    std::string where = dead ? "Tot"
+                      : m.area == "team" ? "Team"
+                      : m.area == "box" ? (m.box >= 0 ? "Box " + std::to_string(m.box + 1) : std::string("Box"))
+                      : m.area == "daycare" ? "Pension"
+                      : "—";
+    return {
+        {"key", m.key},
+        {"nick", m.egg ? std::string("EI") : m.nick.empty() ? speciesName(d, m.species) : m.nick},
+        {"species", m.species},
+        {"form", form},
+        {"sprite", m.egg ? std::string("egg") : sprite},
+        {"female", known && form < 0 && m.gender == 1 && d.species[m.species].femaleSprite},
+        {"egg", m.egg},
+        {"level", m.level},
+        {"shiny", m.shiny},
+        {"dead", dead},
+        {"where", std::move(where)},
+    };
+}
+
+// Starter wie Hub hub-save.js: Fangort Route 201 (16), Lv 5, kein Ei-Ort
+bool duoStarter(const duo::Mon& m)
+{
+    return m.met == 16 && m.metLevel == 5 && !m.eggMet;
+}
+
+std::string duoPlace(const GameData& d, int loc, bool starter)
+{
+    if (starter)
+        return "Starter";
+    if (!loc)
+        return "Kein Fangort";
+    const std::string n = placeName(d, loc);
+    return n.empty() ? "Ort " + std::to_string(loc) : n;
+}
+
+// Grund, warum ein Pokémon ohne Partner ist – aus Sicht des Spielers auf diesem Gerät
+std::string duoReason(soul::Reason r, bool mine, const std::string& partnerName)
+{
+    switch (r)
+    {
+    case soul::Reason::NoMatch: return mine ? partnerName + " hat hier nichts" : std::string("Du hast hier nichts");
+    case soul::Reason::Extra: return "Weiterer Fang am Ort";
+    case soul::Reason::Traded: return "Getauscht";
+    case soul::Reason::NoLocation: return "Kein Fangort";
+    case soul::Reason::Blocked: return "Manuell getrennt";
+    case soul::Reason::PartnerGone: return "Partner nicht mehr da";
+    case soul::Reason::Shiny: return "Shiny – Partner frei wählen";
+    }
+    return {};
+}
+
+// Beide Seiten + Paarbildung, aus Sicht von mySlot (me = eigene Seite)
+struct DuoView
+{
+    const duo::Side* me = nullptr;
+    const duo::Side* partner = nullptr;
+    bool meIsA = true;
+    duo::Links links;
+    std::string partnerName;
+
+    const duo::Mon& monA(int i) const { return sideA().mons[size_t(links.A[size_t(i)].order)]; }
+    const duo::Mon& monB(int i) const { return sideB().mons[size_t(links.B[size_t(i)].order)]; }
+    const duo::Side& sideA() const { return meIsA ? *me : *partner; }
+    const duo::Side& sideB() const { return meIsA ? *partner : *me; }
+};
+
+std::optional<DuoView> duoView(const duo::Shared& shared, int mySlot)
+{
+    if (mySlot != 1 && mySlot != 2)
+        return std::nullopt;
+    const auto& me = shared.sides[size_t(mySlot - 1)];
+    const auto& partner = shared.sides[size_t(2 - mySlot)];
+    if (!me || !partner)
+        return std::nullopt;
+    DuoView v;
+    v.me = &*me;
+    v.partner = &*partner;
+    v.meIsA = mySlot == 1;
+    v.links = duo::computeLinks(shared);
+    v.partnerName = partner->name.empty() ? std::string("Partner") : partner->name;
+    return v;
+}
+
+} // namespace
+
+json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot)
+{
+    const auto view = duoView(shared, mySlot);
+    if (!view)
+        return nullptr;
+    const DuoView& v = *view;
+    const duo::Links& l = v.links;
+
+    enum Sec { Death, TeamDiff, TeamSolo, Team, Box, Grave, Solo, SecCount };
+    struct Row
+    {
+        json j;
+        int date = 0, loc = 0;
+        int slotMe = 99, slotPartner = 99;   // Team: Reihenfolge nach dem eigenen Team, dann dem des Partners
+    };
+    std::vector<Row> rows[SecCount];
+    int pairs = 0;
+
+    for (const soul::Pair& p : l.result.pairs)
+    {
+        const soul::Entry& ea = l.A[size_t(p.a)];
+        const soul::Entry& eb = l.B[size_t(p.b)];
+        const soul::Entry& meE = v.meIsA ? ea : eb;
+        const soul::Entry& paE = v.meIsA ? eb : ea;
+        const duo::Mon& meM = v.meIsA ? v.monA(p.a) : v.monB(p.b);
+        const duo::Mon& paM = v.meIsA ? v.monB(p.b) : v.monA(p.a);
+        const bool deadMe = soul::isDead(meE), deadPa = soul::isDead(paE);
+        const bool teamMe = meE.status == soul::Status::Team, teamPa = paE.status == soul::Status::Team;
+
+        Sec sec;
+        std::string state = "ok", note, markDead;
+        if (deadMe && deadPa)
+        {
+            sec = Grave;
+            state = "dead";
+        }
+        else if (deadMe != deadPa)
+        {
+            sec = Death;
+            state = "death";
+            if (deadPa)
+            {
+                note = "Bei " + v.partnerName + " ist es tot – laut Soul Link muss deins auch sterben.";
+                markDead = meE.key;
+            }
+            else
+                note = "Deins ist tot – " + v.partnerName + " muss seins noch als tot markieren.";
+        }
+        else if (teamMe != teamPa)
+        {
+            sec = TeamDiff;
+            state = "team";
+            note = teamMe ? "Bei " + v.partnerName + " ist es nicht im Team." : std::string("Bei dir ist es nicht im Team.");
+        }
+        else
+            sec = teamMe ? Team : Box;
+
+        const bool locked = l.locked.count(ea.key) > 0;
+        const std::string src = locked ? "locked" : p.manual ? "manual" : p.sure ? "auto" : "check";
+        const std::string srcText = locked ? "fest" : p.manual ? "manuell" : p.sure ? "auto" : "prüfen";
+        Row r;
+        r.date = std::min(soul::dateNum(ea), soul::dateNum(eb));
+        r.loc = p.loc;
+        r.slotMe = meM.area == "team" ? meM.slot : 99;
+        r.slotPartner = paM.area == "team" ? paM.slot : 99;
+        r.j = {
+            {"id", soul::pairId(ea.key, eb.key)},
+            {"type", "pair"},
+            {"state", state},
+            {"loc", duoPlace(d, p.loc, duoStarter(meM) && duoStarter(paM))},
+            {"src", src},
+            {"srcText", srcText},
+            {"me", duoChip(d, meM)},
+            {"partner", duoChip(d, paM)},
+            {"note", note},
+            {"markDead", markDead},
+        };
+        rows[sec].push_back(std::move(r));
+        pairs++;
+    }
+
+    auto solos = [&](const std::vector<soul::Unpaired>& list, bool sideA) {
+        const bool mine = sideA == v.meIsA;
+        for (const soul::Unpaired& u : list)
+        {
+            const soul::Entry& e = (sideA ? l.A : l.B)[size_t(u.e)];
+            const duo::Mon& m = sideA ? v.monA(u.e) : v.monB(u.e);
+            const bool todo = e.status == soul::Status::Team && !m.egg;
+            Row r;
+            r.date = soul::dateNum(e);
+            r.loc = soul::encounterLocation(e);
+            r.j = {
+                {"id", e.key},
+                {"type", "solo"},
+                {"state", todo ? "team" : "solo"},
+                {"loc", duoPlace(d, r.loc, duoStarter(m))},
+                {"src", ""},
+                {"srcText", ""},
+                {"me", mine ? duoChip(d, m) : json(nullptr)},
+                {"partner", mine ? json(nullptr) : duoChip(d, m)},
+                {"note", duoReason(u.reason, mine, v.partnerName)},
+                {"markDead", ""},
+            };
+            rows[todo ? TeamSolo : Solo].push_back(std::move(r));
+        }
+    };
+    solos(l.result.unpairedA, true);
+    solos(l.result.unpairedB, false);
+
+    // Reihenfolge wie Hub: nach Datum, dann Ort; das Team nach dem eigenen Team (der Partner-Platz entscheidet danach)
+    for (int s = 0; s < SecCount; s++)
+        std::stable_sort(rows[s].begin(), rows[s].end(), [&](const Row& x, const Row& y) {
+            if (s == Team && (x.slotMe != y.slotMe || x.slotPartner != y.slotPartner))
+                return x.slotMe != y.slotMe ? x.slotMe < y.slotMe : x.slotPartner < y.slotPartner;
+            return x.date != y.date ? x.date < y.date : x.loc < y.loc;
+        });
+
+    static const struct { const char* key; const char* title; const char* hint; bool todo; } SECTIONS[SecCount] = {
+        {"death", "Partner tot", "Im Soul Link stirbt der Partner mit.", true},
+        {"teamDiff", "Nur einer im Team", "Beide ins Team oder beide in die Box.", true},
+        {"teamSolo", "Im Team ohne Partner", "Partner wählen – oder „Nicht im Run“, wenn es nicht zum Run gehört (z. B. VM-Helfer).", true},
+        {"team", "Team", "", false},
+        {"box", "Box", "", false},
+        {"grave", "Friedhof", "", false},
+        {"solo", "Ohne Partner", "Partner wählen, falls einer fehlt.", false},
+    };
+    json sections = json::array();
+    int todo = 0;
+    for (int s = 0; s < SecCount; s++)
+    {
+        if (rows[s].empty())
+            continue;
+        if (SECTIONS[s].todo)
+            todo += int(rows[s].size());
+        json list = json::array();
+        for (Row& r : rows[s])
+            list.push_back(std::move(r.j));
+        sections.push_back({{"key", SECTIONS[s].key}, {"title", SECTIONS[s].title}, {"hint", SECTIONS[s].hint},
+                            {"todo", SECTIONS[s].todo}, {"rows", std::move(list)}});
+    }
+
+    json ignored = json::array();
+    for (bool sideA : {v.meIsA, !v.meIsA})   // eigene zuerst
+        for (int i : sideA ? l.result.ignoredA : l.result.ignoredB)
+        {
+            json c = duoChip(d, sideA ? v.monA(i) : v.monB(i));
+            c["mine"] = sideA == v.meIsA;
+            ignored.push_back(std::move(c));
+        }
+    return {{"todo", todo}, {"pairs", pairs}, {"sections", std::move(sections)}, {"ignored", std::move(ignored)}};
+}
+
+json duoPick(const GameData& d, const duo::Shared& shared, int mySlot, const std::string& key)
+{
+    const auto view = duoView(shared, mySlot);
+    if (!view)
+        return json::object();
+    const DuoView& v = *view;
+    const duo::Links& l = v.links;
+    int ia = -1, ib = -1;
+    for (size_t i = 0; i < l.A.size() && ia < 0; i++)
+        if (l.A[i].key == key) ia = int(i);
+    for (size_t i = 0; ia < 0 && i < l.B.size() && ib < 0; i++)
+        if (l.B[i].key == key) ib = int(i);
+    if ((ia < 0 && ib < 0) || l.locked.count(key))
+        return json::object();
+    const bool selfA = ia >= 0;
+    const soul::Entry& self = selfA ? l.A[size_t(ia)] : l.B[size_t(ib)];
+    const duo::Mon& selfM = selfA ? v.monA(ia) : v.monB(ib);
+    const std::vector<soul::Entry>& other = selfA ? l.B : l.A;
+    const int loc = soul::encounterLocation(self);
+
+    // Partner je Schlüssel (für „schon verknüpft“) und Ignorierte der anderen Seite
+    std::map<std::string, int> pairedWith;   // Schlüssel auf der anderen Seite → Index des Partners auf unserer Seite
+    for (const soul::Pair& p : l.result.pairs)
+        pairedWith[selfA ? l.B[size_t(p.b)].key : l.A[size_t(p.a)].key] = selfA ? p.a : p.b;
+    std::set<int> ignored;
+    for (int i : selfA ? l.result.ignoredB : l.result.ignoredA)
+        ignored.insert(i);
+    const std::string current = soul::partnerOf(l.result, l.A, l.B, key);
+
+    json same = json::array(), free = json::array(), taken = json::array(), cur = nullptr;
+    for (size_t i = 0; i < other.size(); i++)
+    {
+        const soul::Entry& e = other[i];
+        const duo::Mon& m = selfA ? v.monB(int(i)) : v.monA(int(i));
+        if (e.key == current)
+        {
+            cur = duoChip(d, m);
+            continue;
+        }
+        if (ignored.count(int(i)) || l.locked.count(e.key))
+            continue;
+        json c = duoChip(d, m);
+        c["lock"] = !self.autoLink || !e.autoLink;
+        std::string sub = duoPlace(d, soul::encounterLocation(e), duoStarter(m));
+        const auto pw = pairedWith.find(e.key);
+        if (pw != pairedWith.end())
+        {
+            const duo::Mon& partnerOfIt = selfA ? v.monA(pw->second) : v.monB(pw->second);
+            sub += " · ⇄ " + duoChip(d, partnerOfIt)["nick"].get<std::string>();
+        }
+        c["sub"] = sub;
+        if (soul::encounterLocation(e) == loc)
+            same.push_back(std::move(c));
+        else if (pw != pairedWith.end())
+            taken.push_back(std::move(c));
+        else
+            free.push_back(std::move(c));
+    }
+    json groups = json::array();
+    if (!same.empty()) groups.push_back({{"title", "Gleicher Fangort"}, {"items", std::move(same)}});
+    if (!free.empty()) groups.push_back({{"title", "Ohne Partner"}, {"items", std::move(free)}});
+    if (!taken.empty()) groups.push_back({{"title", "Schon verknüpft – wird dabei getrennt"}, {"items", std::move(taken)}});
+
+    json selfChip = duoChip(d, selfM);
+    selfChip["mine"] = selfA == v.meIsA;
+    return {{"self", std::move(selfChip)}, {"loc", duoPlace(d, loc, duoStarter(selfM))}, {"current", std::move(cur)},
+            {"groups", std::move(groups)}};
 }
 
 // ── Typen und Pokédex ───────────────────────────────────────────────────────────────────────────────────────────

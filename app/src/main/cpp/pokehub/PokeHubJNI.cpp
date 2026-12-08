@@ -190,4 +190,16 @@ Java_me_magnum_melonds_pokehub_DuoNative_pageJsonBytes(JNIEnv* env, jobject thiz
     return toBytes(env, pokehub::duoPageJson());
 }
 
+JNIEXPORT jlong JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_linksRevision(JNIEnv* env, jobject thiz)
+{
+    return jlong(pokehub::duoLinksRevision());
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_me_magnum_melonds_pokehub_DuoNative_linksJsonBytes(JNIEnv* env, jobject thiz)
+{
+    return toBytes(env, pokehub::duoLinksJson());
+}
+
 }

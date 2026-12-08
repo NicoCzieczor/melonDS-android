@@ -30,6 +30,12 @@ object DuoNative {
     /** Duo-Seite (core/hub_views views::duoPage): { status, mySlot, me, partner } */
     fun pageJson(): String = String(pageJsonBytes(), Charsets.UTF_8)
 
+    /** Steigt nur, wenn sich die Soul-Link-Paare ändern (nicht bei KP-Änderungen) – zum Pollen nach [revision] */
+    external fun linksRevision(): Long
+
+    /** Soul-Link-Paare (core/hub_views views::duoLinks): { todo, pairs, sections, ignored } oder „null“ */
+    fun linksJson(): String = String(linksJsonBytes(), Charsets.UTF_8)
+
     private external fun takeRequestsBytes(): ByteArray
     private external fun httpDoneBytes(id: Int, status: Int, body: ByteArray)
     private external fun wsMessageBytes(conn: Int, text: ByteArray)
@@ -38,4 +44,5 @@ object DuoNative {
     private external fun leaveNative()
     private external fun clearErrorNative()
     private external fun pageJsonBytes(): ByteArray
+    private external fun linksJsonBytes(): ByteArray
 }

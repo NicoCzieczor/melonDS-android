@@ -85,5 +85,9 @@ void duoClearError();
 uint64_t duoRevision();
 // Duo-Seite (views::duoPage) mit den gezeigten Spieldaten
 std::string duoPageJson();
+// Soul-Link-Paare (views::duoLinks, 7d): eigene Revision, steigt nur, wenn sich die Paare wirklich ändern (nicht bei
+// jeder KP-Änderung des Partners); JSON „null“ ohne Session/Partner
+uint64_t duoLinksRevision();
+std::string duoLinksJson();
 
 } // namespace pokehub

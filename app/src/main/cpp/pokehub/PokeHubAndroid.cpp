@@ -64,6 +64,10 @@ uint64_t g_duoLiveSeen = 0, g_duoRunSeen = 0; // Live-/Run-Stand, aus dem die ei
 uint64_t g_duoPageRevision = 0;               // duoPageJson-Zwischenspeicher: Client-Revision …
 uint64_t g_duoPageDataRevision = 0;           // … und Daten-Revision, für die er gebaut wurde
 std::string g_duoPageJson;
+uint64_t g_duoLinksSeen = 0;                  // Soul-Link-Paare (7d): Client- und Daten-Revision, für die sie zuletzt
+uint64_t g_duoLinksSeenData = 0;              // gebaut wurden …
+uint64_t g_duoLinksRevision = 0;              // … und eine eigene Revision, die nur bei anderem Ergebnis steigt
+std::string g_duoLinksJson = "null";
 
 nuzlocke::Session* sessionFor(int id)
 {
@@ -571,6 +575,50 @@ std::string duoPageJson()
     g_duoPageDataRevision = dataRev;
     g_duoPageJson = json;
     return json;
+}
+
+uint64_t duoLinksRevision()
+{
+    std::shared_ptr<const nuzlocke::GameData> data;
+    uint64_t dataRev = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        data = shownDataLocked();
+        dataRev = g_dataRevision;
+    }
+    nuzlocke::duo::Shared shared;
+    int slot = 0;
+    uint64_t rev = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_duoMutex);
+        if (!g_duo || !data)
+            return g_duoLinksRevision;
+        rev = g_duo->revision();
+        if (rev == g_duoLinksSeen && dataRev == g_duoLinksSeenData)
+            return g_duoLinksRevision;
+        slot = g_duo->inSession() ? g_duo->mySlot() : 0;
+        if (slot)
+            shared = g_duo->shared();
+    }
+    // Die Client-Revision steigt auch bei jeder KP-Änderung des Partners (Broadcast) – die Paare hängen daran nicht.
+    // Deshalb vergleichen: Kotlin liest und zeichnet nur bei echten Änderungen neu.
+    std::string json = dump(nuzlocke::views::duoLinks(*data, shared, slot));
+    std::lock_guard<std::mutex> lock(g_duoMutex);
+    g_duoLinksSeen = rev;
+    g_duoLinksSeenData = dataRev;
+    if (json != g_duoLinksJson)
+    {
+        g_duoLinksJson = std::move(json);
+        g_duoLinksRevision++;
+    }
+    return g_duoLinksRevision;
+}
+
+std::string duoLinksJson()
+{
+    duoLinksRevision();
+    std::lock_guard<std::mutex> lock(g_duoMutex);
+    return g_duoLinksJson;
 }
 
 } // namespace pokehub

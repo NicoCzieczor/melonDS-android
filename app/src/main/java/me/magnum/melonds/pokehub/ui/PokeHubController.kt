@@ -71,6 +71,9 @@ class PokeHubController {
     /** Duo-Seite aus dem Kern (DuoNative.pageJson): { status, mySlot, me, partner }, null = noch nicht gelesen */
     var duo by mutableStateOf<JsonObject?>(null)
 
+    /** Soul-Link-Paare (DuoNative.linksJson): { todo, pairs, sections, ignored }, null = keine Session/kein Partner */
+    var duoLinks by mutableStateOf<JsonObject?>(null)
+
     /**
      * Ein Textfeld in PokéHub hat den Fokus → Tasten einer echten Tastatur gehören dem Textfeld, nicht dem Spiel
      * (EmulatorActivity.dispatchKeyEvent). Controller-Tasten gehen weiter ans Spiel.

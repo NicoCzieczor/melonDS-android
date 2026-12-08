@@ -169,6 +169,7 @@ private fun LivePolling(controller: PokeHubController) {
         var seenData = Long.MIN_VALUE   // andere Daten (ROM/Original) → alles neu, Namen im Protokoll inklusive
         var seenDuo = Long.MIN_VALUE
         var seenDuoData = Long.MIN_VALUE
+        var seenLinks = Long.MIN_VALUE
         while (isActive) {
             // Duo: Status, beide Seiten, KP des Partners (eigene Revision im Duo-Client)
             val duoRevision = DuoNative.revision()
@@ -177,6 +178,15 @@ private fun LivePolling(controller: PokeHubController) {
                 seenDuo = duoRevision
                 seenDuoData = duoData
                 withContext(Dispatchers.Default) { parseObject(DuoNative.pageJson()) }?.let { controller.duo = it }
+                // Paare: eigene Revision – steigt nicht bei KP-Änderungen des Partners, dann bleibt die Liste stehen
+                val links = withContext(Dispatchers.Default) {
+                    val revision = DuoNative.linksRevision()
+                    if (revision != seenLinks) revision to parseObject(DuoNative.linksJson()) else null
+                }
+                if (links != null) {
+                    seenLinks = links.first
+                    controller.duoLinks = links.second
+                }
             }
 
             val liveRevision = PokeHubNative.liveRevision()

@@ -357,8 +357,88 @@ Links computeLinks(const Shared& s)
             continue;   // Partner verschwunden → zurück auf automatisch
         l.pins.insert(kv);
     }
+
+    // Feste Paare: nur wenn beide da sind und auf verschiedenen Seiten stehen; widersprechen sich zwei, gilt das erste
+    std::set<std::string> keysA, keysB;
+    for (const soul::Entry& e : l.A) keysA.insert(e.key);
+    for (const soul::Entry& e : l.B) keysB.insert(e.key);
+    for (const std::string& id : s.locks)
+    {
+        const size_t bar = id.find('|');
+        if (bar == std::string::npos)
+            continue;
+        std::string x = id.substr(0, bar), y = id.substr(bar + 1);
+        if (!keysA.count(x))
+            std::swap(x, y);
+        if (!keysA.count(x) || !keysB.count(y) || l.locked.count(x) || l.locked.count(y))
+            continue;
+        l.locked[x] = y;
+        l.locked[y] = x;
+    }
+    for (const auto& kv : l.locked)
+        l.pins[kv.first] = {soul::Pin::Partner, kv.second};
+
     l.result = soul::compute(l.A, l.B, l.pins);
     return l;
+}
+
+std::optional<LinkEdit> linkAction(const Shared& s, const std::string& act, const std::string& a, const std::string& b)
+{
+    const Links l = computeLinks(s);
+    auto find = [](const std::vector<soul::Entry>& list, const std::string& key) -> const soul::Entry* {
+        for (const soul::Entry& e : list)
+            if (e.key == key)
+                return &e;
+        return nullptr;
+    };
+    const soul::Entry* inA = find(l.A, a);
+    const soul::Entry* ea = inA ? inA : find(l.B, a);
+    if (!ea || l.locked.count(a))
+        return std::nullopt;
+    const bool two = act == "confirm" || act == "link" || act == "unlink";
+    const soul::Entry* eb = nullptr;
+    if (two)
+    {
+        eb = find(inA ? l.B : l.A, b);
+        if (!eb || l.locked.count(b))
+            return std::nullopt;
+    }
+
+    LinkEdit out{s.pins, s.locks};
+    const std::string partner = soul::partnerOf(l.result, l.A, l.B, a);
+    if (act == "confirm")
+    {
+        if (partner != b)
+            return std::nullopt;
+        out.pins = soul::confirm(out.pins, a, b);
+    }
+    else if (act == "link")
+    {
+        out.pins = soul::link(out.pins, l.result, l.A, l.B, a, b);
+        if (!ea->autoLink || !eb->autoLink)   // Shiny: frei gewählt, danach fest
+            out.locks.insert(soul::pairId(a, b));
+    }
+    else if (act == "unlink")
+    {
+        if (partner != b)
+            return std::nullopt;
+        out.pins = soul::unlink(out.pins, a, b);
+    }
+    else if (act == "none")
+    {
+        // wie Hub „Keinen Partner“: Paar trennen, sonst bewusst ohne Partner
+        if (!partner.empty())
+            out.pins = soul::unlink(out.pins, a, partner);
+        else
+            out.pins[a] = {soul::Pin::Blocked, {}};
+    }
+    else if (act == "ignore")
+        out.pins = soul::ignore(out.pins, l.result, l.A, l.B, a);
+    else if (act == "restore")
+        out.pins = soul::restore(out.pins, a);
+    else
+        return std::nullopt;
+    return out;
 }
 
 json pinsToJson(const soul::Pins& p)
