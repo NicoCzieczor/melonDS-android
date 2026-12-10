@@ -80,6 +80,8 @@ public:
 private:
     std::shared_ptr<const LiveBattle> cur, justEnded, pending;
     int missed = 0;                  // Lesevorgänge in Folge ohne den laufenden Kampf
+    uint64_t lastSig = 0;            // Fingerabdruck der Team-Strukturen beim letzten Suchen
+    bool haveSig = false;
 };
 
 // Alle Kampf-Strukturen im RAM (laufende und Reste); ram[0] = DS-Adresse 0x02000000. active = Kampf läuft.

@@ -113,6 +113,17 @@ std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size, const 
 bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties)
 {
     justEnded.reset();
+    // Kein Kampf und gleiche Team-Strukturen wie beim letzten Lesen (Lage, Anzahl, erstes Pokémon) → es kann keiner
+    // begonnen haben (der Beginn bringt das Gegner-Team mit) → nicht suchen. Spart die ≈ 2 ms außerhalb von Kämpfen.
+    uint64_t sig = 1469598103934665603ull;
+    for (const PartyCopy& p : parties)
+        for (uint64_t v : {uint64_t(p.offset), uint64_t(p.count), p.mons[0].key, uint64_t(p.mons[0].valid)})
+            sig = (sig ^ v) * 1099511628211ull;
+    // Während eines Kampfs immer suchen: das Ergebnis steht in der Struktur, bevor die Kopie verschwindet
+    if (haveSig && sig == lastSig && !cur && !pending)
+        return false;
+    haveSig = true;
+    lastSig = sig;
     const std::vector<BattleCandidate> cands = findBattles(ram, size, parties);
     const BattleCandidate* act = nullptr;
     for (const BattleCandidate& c : cands)
