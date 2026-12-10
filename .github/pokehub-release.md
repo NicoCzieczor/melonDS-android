@@ -1,12 +1,15 @@
-**Neu in 0.6.3**
+**Neu in 0.7.0 – Soul Link Duo**
 
-- **Als tot markieren:** Für Pokémon, die schon vor der App gestorben sind (z. B. in deiner Friedhof-Box). Pokémon im Team oder in der Box antippen, ganz nach unten scrollen, „Als tot markieren“. Lässt sich wie jeder Tod wieder zurücknehmen.
-- Tote Pokémon sind jetzt auch in den Boxen zu erkennen (dunkel mit ☠).
+- **Duo:** PokéHub → „Duo“ → „Session erstellen“ zeigt einen Code aus 6 Zeichen. Der andere tippt ihn bei sich ein und tritt bei. Ab dann seht ihr beide Teams live, im Kampf auch die KP.
+- **Paare automatisch:** Pokémon vom gleichen Fangort werden zu Soul-Link-Paaren. Unter „Offen“ steht, was noch zu klären ist (z. B. Pokémon ohne Partner im Team). Paare lassen sich antippen und ändern: Partner wählen, trennen, „✓ Passt“.
+- **Tod = Tod:** Stirbt ein Pokémon, ist sein Partner beim anderen automatisch auch tot (Friedhof). Ein Tod lässt sich für beide zurücknehmen, falls er nicht zählen soll.
+- **Shinys** darf man frei mit jedem Pokémon verknüpfen – danach ist der Link fest.
+- Team-Pokémon ohne Partner oder mit Partner in der Box bekommen auf der Kachel einen orangen Rand.
 
 **Was drin ist**
 
-- Pokéball-Knopf in der Tastenleiste: öffnet PokéHub mit Team, Boxen, Run, Verlauf, Pokédex, Typen, Fangrate und Schaden. Das Spiel läuft dabei weiter.
-- Team, Fänge und Tode werden beim Spielen automatisch erkannt.
+- Pokéball-Knopf in der Tastenleiste: öffnet PokéHub mit Team, Boxen, Run, Verlauf, Duo, Pokédex, Typen, Fangrate und Schaden. Das Spiel läuft dabei weiter.
+- Team, Fänge und Tode werden beim Spielen automatisch erkannt. Pokémon, die schon vorher gestorben sind: antippen → ganz unten „Als tot markieren“.
 - Pokédex und Fundorte zeigen die Daten aus deinem Spiel (Random-ROM) oder die Originaldaten.
 - Die App sagt beim Start selbst Bescheid, wenn es eine neue Version gibt.
 
