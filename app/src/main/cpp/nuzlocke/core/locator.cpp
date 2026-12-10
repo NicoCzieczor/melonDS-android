@@ -352,7 +352,8 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
         return result;
     };
     const uint64_t tick = ++st.reads;
-    const std::vector<PartyCopy> parties = findParties(ram, size);
+    lastParties = findParties(ram, size);
+    const std::vector<PartyCopy>& parties = lastParties;
     const std::vector<SaveCandidate> cands = saveBlocksFrom(parties, ram, size);
     st.candidates = int(cands.size());
 

@@ -24,6 +24,7 @@ enum class HubPage(val title: String, @DrawableRes val icon: Int) {
     CATCH("Fangrate", R.drawable.pokehub_ic_catch),
     DAMAGE("Schaden", R.drawable.pokehub_ic_damage),
     DUO("Duo", R.drawable.pokehub_ic_duo),
+    ROUTES("Begegnungen", R.drawable.pokehub_ic_routes),
 }
 
 /**
@@ -67,6 +68,9 @@ class PokeHubController {
 
     /** Protokoll für „Verlauf“ (PokeHubNative.runLogJson), älteste zuerst */
     var runLog by mutableStateOf<JsonArray?>(null)
+
+    /** Seite „Begegnungen“ (PokeHubNative.routesJson): Erstbegegnung je Ort, gesperrte Arten, laufender Kampf */
+    var routes by mutableStateOf<JsonObject?>(null)
 
     /** Duo-Seite aus dem Kern (DuoNative.pageJson): { status, mySlot, me, partner }, null = noch nicht gelesen */
     var duo by mutableStateOf<JsonObject?>(null)

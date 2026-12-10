@@ -117,6 +117,36 @@ json entryJson(const RunLogEntry& e)
     return j;
 }
 
+json encounterJson(const RunEncounter& e)
+{
+    json foes = json::array();
+    for (const RunEncounter::Foe& f : e.foes)
+    {
+        json fj = {{"id", f.id}, {"species", f.species}, {"level", f.level}};
+        if (f.form) fj["form"] = f.form;
+        if (f.shiny) fj["shiny"] = true;
+        foes.push_back(fj);
+    }
+    return {{"ms", e.ms}, {"pt", e.playTime}, {"map", e.map}, {"loc", e.loc}, {"kind", e.kind}, {"result", e.result},
+            {"foes", foes}, {"badges", e.badges}};
+}
+
+RunEncounter encounterFrom(const json& j)
+{
+    RunEncounter e;
+    e.ms = j.value("ms", int64_t(0));
+    e.playTime = j.value("pt", 0LL);
+    e.map = j.value("map", -1);
+    e.loc = j.value("loc", 0);
+    e.kind = j.value("kind", "wild");
+    e.result = j.value("result", "unknown");
+    e.badges = j.value("badges", 0);
+    if (j.contains("foes") && j["foes"].is_array())
+        for (const json& f : j["foes"])
+            e.foes.push_back({f.value("id", ""), f.value("species", 0), f.value("form", 0), f.value("level", 0), f.value("shiny", false)});
+    return e;
+}
+
 RunLogEntry entryFrom(const json& j)
 {
     RunLogEntry e;
@@ -201,9 +231,13 @@ std::string runToJson(const RunState& r)
     json last = json::array();
     for (const MonSnap& m : r.last.mons)
         last.push_back(snapJson(m));
+    json encounters = json::array();
+    for (const RunEncounter& e : r.encounters)
+        encounters.push_back(encounterJson(e));
     const json out = {
         {"format", 1}, {"game", r.game}, {"trainer", {{"name", r.name}, {"tid", r.tid}, {"sid", r.sid}}},
         {"createdMs", r.createdMs}, {"playTime", r.playTime}, {"badges", r.badges}, {"mons", mons},
+        {"encounters", encounters},
         {"last", r.haveLast ? json{{"time", r.last.time}, {"badges", r.last.badges}, {"mons", last}} : json()},
     };
     return out.dump(1);
@@ -259,6 +293,9 @@ bool runFromJson(const std::string& text, RunState& r, std::string* error)
             rm.linkSpared = m.value("linkSpared", std::string());
             r.mons[rm.id] = rm;
         }
+        if (j.contains("encounters") && j["encounters"].is_array())
+            for (const json& e : j["encounters"])
+                r.encounters.push_back(encounterFrom(e));
         if (j.contains("last") && j["last"].is_object())
         {
             const json& l = j["last"];
@@ -577,6 +614,17 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs, int from)
     e.from = from;
     std::vector<RunLogEntry> ignored;
     add(ignored, e);
+    return true;
+}
+
+bool RunTracker::encounter(RunEncounter e)
+{
+    if (!have)
+        return false;
+    e.playTime = run.playTime;
+    e.badges = countBadges(run.badges);
+    run.encounters.push_back(std::move(e));
+    changed = true;
     return true;
 }
 

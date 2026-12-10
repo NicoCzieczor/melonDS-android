@@ -5,11 +5,13 @@
 #           desktop/desktop.cmake aus src/frontend/qt_sdl/CMakeLists.txt (muss dort laufen, siehe Kommentar dort)
 
 add_library(nuzlocke_core STATIC
+    core/battle.cpp
     core/catch_calc.cpp
     core/damage_calc.cpp
     core/duo_client.cpp
     core/duo_host.cpp
     core/duo_state.cpp
+    core/encounters.cpp
     core/game_data.cpp
     core/games.cpp
     core/hub_views.cpp

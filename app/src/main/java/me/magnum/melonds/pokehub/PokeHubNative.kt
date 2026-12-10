@@ -63,6 +63,12 @@ object PokeHubNative {
     /** Protokoll für „Verlauf“ (älteste zuerst) – hängt nur am Run. */
     fun runLogJson(): String = String(runLogJsonBytes(), Charsets.UTF_8)
 
+    /** Steigt bei Beginn und Ende eines Kampfs – billig, auch bei geschlossenem PokéHub pollbar. */
+    external fun battleRevision(): Long
+
+    /** Seite „Begegnungen“ (Erstbegegnung je Ort, gesperrte Arten, Urteil über den laufenden Wildkampf). */
+    fun routesJson(): String = String(routesJsonBytes(), Charsets.UTF_8)
+
     /** Tod von Hand zurücknehmen ([key] = PID-TID-SID); wirkt beim nächsten Lesevorgang, dann steigt [runRevision]. */
     fun reviveMon(key: String) = reviveMonBytes(key.toByteArray(Charsets.UTF_8))
 
@@ -83,6 +89,7 @@ object PokeHubNative {
     private external fun boxJsonBytes(box: Int): ByteArray
     private external fun runJsonBytes(): ByteArray
     private external fun runLogJsonBytes(): ByteArray
+    private external fun routesJsonBytes(): ByteArray
     private external fun reviveMonBytes(key: ByteArray)
     private external fun markDeadBytes(key: ByteArray)
 }

@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "nuzlocke/core/battle.h"
 #include "nuzlocke/core/locator.h"
 #include "nuzlocke/core/run_state.h"
 
@@ -76,6 +77,10 @@ public:
     void soulLinkDeath(const std::string& id, const std::string& partnerKey);
     void soulLinkRevive(const std::string& id, int from = 2);
 
+    // Laufender Kampf (battle.h), nullptr = keiner. Revision steigt bei Beginn und Ende.
+    uint64_t battleRevision() const { return battleRev.load(std::memory_order_acquire); }
+    std::shared_ptr<const LiveBattle> battle() const;
+
     static constexpr uint64_t READ_EVERY = 15;   // Frames zwischen zwei Lesevorgängen (≈ 0,25 s)
 
 private:
@@ -97,6 +102,9 @@ private:
     std::vector<uint8_t> ramCopy;
     uint64_t ramFrame = 0;
     Locator locator;                           // nur im Worker benutzt
+    BattleWatch battles;                       // nur im Worker
+    std::shared_ptr<const LiveBattle> endedBattle;   // nur im Worker: in diesem Lesevorgang beendeter Kampf
+    std::shared_ptr<const LiveBattle> loggedBattle;  // nur im Worker: zuletzt ins Log geschriebener laufender Kampf
     std::shared_ptr<const GameData> watchedData;   // nur im Worker: Daten, deren Story-Marker der Locator beobachtet
 
     mutable std::mutex liveMutex;              // schützt liveNow, diagDir, gameData, runDir, fateQueue, runNow
@@ -116,6 +124,8 @@ private:
     };
     std::vector<FateChange> fateQueue;
     std::shared_ptr<const RunState> runNow;
+    std::shared_ptr<const LiveBattle> battleNow;   // unter liveMutex
+    std::atomic<uint64_t> battleRev{0};
     std::atomic<uint64_t> runRev{0};
     RunTracker tracker;                        // nur im Worker (nach dem Ende des Workers: Destruktor)
     std::string publishedRun;                  // nur im Worker: Datei-Name des zuletzt veröffentlichten Runs

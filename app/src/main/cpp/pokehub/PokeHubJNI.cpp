@@ -98,6 +98,18 @@ Java_me_magnum_melonds_pokehub_PokeHubNative_runLogJsonBytes(JNIEnv* env, jobjec
     return toBytes(env, pokehub::runLogJson(kInstance));
 }
 
+JNIEXPORT jlong JNICALL
+Java_me_magnum_melonds_pokehub_PokeHubNative_battleRevision(JNIEnv* env, jobject thiz)
+{
+    return jlong(pokehub::battleRevision(kInstance));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_me_magnum_melonds_pokehub_PokeHubNative_routesJsonBytes(JNIEnv* env, jobject thiz)
+{
+    return toBytes(env, pokehub::routesJson(kInstance));
+}
+
 JNIEXPORT void JNICALL
 Java_me_magnum_melonds_pokehub_PokeHubNative_reviveMonBytes(JNIEnv* env, jobject thiz, jbyteArray key)
 {

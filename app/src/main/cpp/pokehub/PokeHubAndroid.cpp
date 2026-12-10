@@ -49,6 +49,9 @@ uint64_t g_runBuild[kMaxInstances] = {};      // runJson-Zwischenspeicher: gebau
 uint64_t g_runRevision[kMaxInstances] = {};   // … und Run-Stand (+1, 0 = nichts zwischengespeichert)
 std::string g_runJson[kMaxInstances];
 uint64_t g_logRevision[kMaxInstances] = {};   // runLogJson-Zwischenspeicher (+1, 0 = nichts)
+// routesJson-Zwischenspeicher: Run-Stand (+1, 0 = nichts), Live-Stand Nr., Kampf-Revision
+uint64_t g_routesRun[kMaxInstances] = {}, g_routesBuild[kMaxInstances] = {}, g_routesBattle[kMaxInstances] = {};
+std::string g_routesJson[kMaxInstances];
 std::string g_logJson[kMaxInstances];
 
 // Daten aus der geladenen ROM (Platin, auch randomisiert) – wie Windows (desktop/PokeHubData romData). Dieselbe ROM
@@ -86,7 +89,7 @@ void dataChangedLocked()
 {
     g_dataRevision++;
     for (int i = 0; i < kMaxInstances; i++)
-        g_jsonRevision[i] = g_runRevision[i] = g_logRevision[i] = 0;
+        g_jsonRevision[i] = g_runRevision[i] = g_logRevision[i] = g_routesRun[i] = 0;
 }
 
 // Kurzfassung, was die ROM anders macht – gleicher Text wie am Desktop (desktop/PokeHubData.cpp romData)
@@ -389,6 +392,49 @@ std::string runLogJson(int instanceId)
         return json;
     g_logRevision[instanceId] = rev;
     g_logJson[instanceId] = json;
+    return json;
+}
+
+uint64_t battleRevision(int instanceId)
+{
+    nuzlocke::Session* session = sessionFor(instanceId);
+    return session ? session->battleRevision() : 0;
+}
+
+std::string routesJson(int instanceId)
+{
+    nuzlocke::Session* session = sessionFor(instanceId);
+    if (!session)
+        return "{}";
+    liveJson(instanceId);
+    // Revisionen vor run()/battle() lesen: lieber einmal zu oft neu bauen als einen Stand verschlucken
+    const uint64_t rev = session->runRevision() + 1;
+    const uint64_t battleRev = session->battleRevision();
+    std::shared_ptr<const nuzlocke::GameData> data;
+    std::shared_ptr<const nuzlocke::SaveContents> contents;
+    uint64_t build = 0, dataRev = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        build = g_liveBuild[instanceId];
+        if (g_routesRun[instanceId] == rev && g_routesBuild[instanceId] == build && g_routesBattle[instanceId] == battleRev)
+            return g_routesJson[instanceId];
+        data = shownDataLocked();
+        contents = g_contents[instanceId];
+        dataRev = g_dataRevision;
+    }
+    if (!data)
+        return "{}";
+
+    const std::shared_ptr<const nuzlocke::RunState> run = session->run();
+    const std::shared_ptr<const nuzlocke::LiveBattle> battle = session->battle();
+    std::string json = dump(nuzlocke::views::routes(*data, run.get(), contents.get(), battle.get()));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dataRevision != dataRev)
+        return json;
+    g_routesRun[instanceId] = rev;
+    g_routesBuild[instanceId] = build;
+    g_routesBattle[instanceId] = battleRev;
+    g_routesJson[instanceId] = json;
     return json;
 }
 

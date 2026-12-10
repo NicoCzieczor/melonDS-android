@@ -71,6 +71,29 @@ struct RunLogEntry
                                         // gesetzt bei Ereignissen aus dem Spiel (nicht von Hand / Soul Link)
 };
 
+// Ein Kampf gegen wilde Pokémon (für die Erstbegegnung je Ort, CLAUDE.md 10.1 – ausgewertet in encounters.h).
+// Trainerkämpfe werden nicht gespeichert. Der Schlüssel eines wilden Pokémon ist schon im Kampf der spätere
+// Fang-Schlüssel (battle.h).
+struct RunEncounter
+{
+    int64_t ms = 0;                     // Uhrzeit (Kampfende)
+    long long playTime = 0;             // Spielzeit (s)
+    int map = -1;                       // Karte (GameData::maps)
+    int loc = 0;                        // Ortsname = Fangort-Nummer – die „Route“ der Erstbegegnung
+    // wild (normal, einzeln), double (zwei Wilde / mit Begleiter), static (legendär, Skript), honey (Honigbaum),
+    // roamer (wandert), safari (Großmoor)
+    std::string kind = "wild";
+    std::string result = "unknown";     // battle::resultName: win, captured, fled, enemyFled, lose, draw, unknown
+    struct Foe
+    {
+        std::string id;                 // Schlüssel (Pokemon::key)
+        int species = 0, form = 0, level = 0;
+        bool shiny = false;
+    };
+    std::vector<Foe> foes;
+    int badges = 0;                     // Orden zu dem Zeitpunkt
+};
+
 struct RunState
 {
     std::string game, name;
@@ -80,6 +103,7 @@ struct RunState
     std::array<bool, 8> badges{};
     std::map<std::string, RunMon> mons;
     std::vector<RunLogEntry> log;
+    std::vector<RunEncounter> encounters;   // Wildkämpfe in Reihenfolge (Erstbegegnungen)
     RunSnapshot last;                   // letzter verarbeiteter Abzug (auch über Neustarts: Fänge dazwischen werden erkannt)
     bool haveLast = false;
 
@@ -105,6 +129,8 @@ public:
     // Grundstand als lebendig übernommen wurden, from = 1); sonst Soul Link: der Partner mit diesem Schlüssel ist
     // gestorben (from = 2, Nico 08.12.2026: „Tod = Tod“). false = unbekannt oder nicht lebendig.
     bool markDead(const std::string& id, int64_t nowMs, const std::string& linkPartner = {});
+    // Wildkampf zu Ende → in den Run (playTime/badges setzt der Run). false = kein Run offen.
+    bool encounter(RunEncounter e);
 
     const RunState* state() const { return have ? &run : nullptr; }
     bool dirty() const { return changed; }

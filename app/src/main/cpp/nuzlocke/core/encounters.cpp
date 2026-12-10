@@ -1,0 +1,420 @@
+// PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
+// Begegnungen – siehe encounters.h.
+
+#include "nuzlocke/core/encounters.h"
+
+#include "nuzlocke/core/game_data.h"
+#include "nuzlocke/core/pk4.h"
+
+namespace nuzlocke {
+
+std::string encounterKind(const LiveBattle& b)
+{
+    using namespace battle;
+    if (b.type & (TRAINER | LINK | FRONTIER | PAL_PARK | CATCH_TUTORIAL))
+        return "";
+    if (b.type & ROAMER)
+        return "roamer";
+    if (b.type & DOUBLES)
+        return "double";   // zwei Wilde oder mit Begleiter (KI-Partner) – zählt nicht (10.1)
+    if (b.status & STATUS_HONEY_TREE)
+        return "honey";
+    if (b.status & (STATUS_LEGENDARY | STATUS_GIRATINA))
+        return "static";   // alle Statics außer Rotom und Kryppuk haben das Bit (CLAUDE.md 8.3)
+    if (b.type & SAFARI)
+        return "safari";
+    return "wild";
+}
+
+std::optional<RunEncounter> encounterFromBattle(const GameData& d, const LiveBattle& b, int64_t nowMs)
+{
+    const std::string kind = encounterKind(b);
+    if (kind.empty())
+        return std::nullopt;
+    RunEncounter e;
+    e.ms = nowMs;
+    e.map = b.map;
+    // Ortsname: aus der Karte (Daten), sonst der, den das Spiel in den Kampf geschrieben hat
+    const MapInfo* m = d.map(b.map);
+    e.loc = m && m->loc ? m->loc : b.label;
+    e.kind = kind;
+    e.result = battle::resultName(b.result);
+    for (const auto& raw : b.enemies)
+        if (auto p = readPokemon(d, raw.data(), raw.size()))
+            e.foes.push_back({p->key(), p->species, p->form, p->level, p->shiny});
+    if (e.foes.empty())
+        return std::nullopt;
+    return e;
+}
+
+std::string describeBattle(const GameData& d, const LiveBattle& b)
+{
+    const std::string kind = encounterKind(b);
+    std::string text = kind.empty() ? "Trainerkampf" : kind == "double" ? "Doppelkampf (wild)" : kind == "static" ? "Static-Kampf"
+                     : kind == "honey" ? "Honigbaum-Kampf" : kind == "roamer" ? "Wanderndes Pokémon" : "Wildkampf";
+    std::string foes;
+    for (const auto& raw : b.enemies)
+        if (auto p = readPokemon(d, raw.data(), raw.size()))
+        {
+            const std::string name = p->species > 0 && p->species <= d.speciesCount() ? d.species[size_t(p->species)].de : "?";
+            foes += (foes.empty() ? "" : ", ") + name + (p->shiny ? " ✦" : "") + " (Lv " + std::to_string(p->level) + ")";
+        }
+    text += ": " + (foes.empty() ? std::string("?") : foes);
+    if (const NamePair* at = d.mapLocation(b.map))
+        text += " auf " + at->de;
+    if (b.ended)
+    {
+        static const char* const names[] = {"Ende unbekannt", "gewonnen", "verloren", "unentschieden", "gefangen",
+                                             "geflohen", "Gegner geflohen"};
+        text += std::string(" – ") + (b.result >= 0 && b.result <= 6 ? names[b.result] : "?");
+    }
+    return text;
+}
+
+} // namespace nuzlocke
+
+// ── Regeln ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+#include <algorithm>
+#include <functional>
+#include <numeric>
+#include <limits>
+#include <set>
+
+namespace nuzlocke {
+
+namespace {
+constexpr int EEVEE = 133;
+
+uint32_t fnv(const std::string& s)
+{
+    uint32_t h = 2166136261u;
+    for (unsigned char c : s)
+        h = (h ^ c) * 16777619u;
+    return h;
+}
+
+std::string speciesName(const GameData& d, int s)
+{
+    return s > 0 && s <= d.speciesCount() ? d.species[size_t(s)].de : "#" + std::to_string(s);
+}
+} // namespace
+
+bool Family::isEnd(int species) const
+{
+    return std::find(ends.begin(), ends.end(), species) != ends.end();
+}
+
+Families::Families(const GameData& d)
+{
+    const int n = d.speciesCount();
+    index.assign(size_t(n) + 1, -1);
+    std::vector<int> parent(size_t(n) + 1);
+    std::iota(parent.begin(), parent.end(), 0);
+    std::function<int(int)> find = [&](int x) { return parent[size_t(x)] == x ? x : parent[size_t(x)] = find(parent[size_t(x)]); };
+    for (int s = 1; s <= n; s++)
+        for (const Evolution& e : d.species[size_t(s)].evolutions)
+            if (e.to >= 1 && e.to <= n)
+                parent[size_t(find(s))] = find(e.to);
+    std::map<int, size_t> byRoot;
+    for (int s = 1; s <= n; s++)
+    {
+        const int r = find(s);
+        auto it = byRoot.find(r);
+        if (it == byRoot.end())
+        {
+            it = byRoot.emplace(r, list.size()).first;
+            list.emplace_back();
+        }
+        Family& f = list[it->second];
+        f.members.push_back(s);
+        index[size_t(s)] = int(it->second);
+    }
+    for (Family& f : list)
+    {
+        for (int s : f.members)
+        {
+            bool evolves = false;
+            for (const Evolution& e : d.species[size_t(s)].evolutions)
+                evolves = evolves || (e.to >= 1 && e.to <= n);
+            if (!evolves)
+                f.ends.push_back(s);
+        }
+        f.branched = f.ends.size() > 1;
+        f.eevee = std::find(f.members.begin(), f.members.end(), EEVEE) != f.members.end();
+    }
+}
+
+const Family* Families::of(int species) const
+{
+    return species >= 0 && species < int(index.size()) && index[size_t(species)] >= 0 ? &list[size_t(index[size_t(species)])] : nullptr;
+}
+
+EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
+{
+    const Families fams(d);
+    EncounterEval ev;
+    ev.routes.resize(d.routes.size());
+    for (size_t i = 0; i < ev.routes.size(); i++)
+        ev.routes[i].route = int(i);
+
+    // Wo tauchte ein Pokémon zuerst auf (Gegner einer Begegnung)? – für „beim Erhalten frei“
+    std::map<std::string, std::pair<const RunEncounter*, const RunEncounter::Foe*>> seen;
+    for (const RunEncounter& e : run.encounters)
+        for (const RunEncounter::Foe& f : e.foes)
+            seen.emplace(f.id, std::make_pair(&e, &f));
+    auto exempt = [&](const RunMon& m) {
+        if (m.origin == MonOrigin::Gift || m.origin == MonOrigin::Egg)
+            return true;
+        auto it = seen.find(m.id);
+        if (it == seen.end())
+            return false;
+        const std::string& k = it->second.first->kind;
+        return k == "static" || k == "honey" || k == "roamer" || it->second.second->shiny;
+    };
+    const long long BEFORE = -1;   // Grundstand
+    auto gotAt = [&](const RunMon& m) { return m.origin == MonOrigin::Baseline ? BEFORE : m.firstSeenPlayTime; };
+    // Eigenes Pokémon zählt als Dupe zur Zeit t: schon da, nicht beim Erhalten frei, nicht vorher gestorben,
+    // nicht verschwunden (freigelassen = kam nicht zustande, CLAUDE.md 10 „Verschwunden ≠ Verlust“)
+    auto ownedAt = [&](const RunMon& m, long long t) {
+        return gotAt(m) <= t && m.fate != MonFate::Gone && !(m.fate == MonFate::Dead && m.deathPlayTime <= t) && !exempt(m);
+    };
+    auto monName = [&](const RunMon& m) { return m.nick.empty() ? speciesName(d, m.species) : m.nick; };
+
+    struct FamState
+    {
+        std::string allGone;                    // ganze Familie weg (Grund)
+        std::string stemGone;                   // verzweigt: Stamm + Zwischenstufen weg (Grund)
+        std::set<int> endsTaken;                // verzweigt nach stemGone: genommene Endstufen
+        std::map<int, std::string> endGone;     // Evoli: einzelne Entwicklungen weg (Grund)
+    };
+    std::map<const Family*, FamState> st;
+
+    // Gesperrt zur Zeit t? "" = frei
+    std::function<std::string(int, long long)> blockedAt = [&](int s, long long t) -> std::string {
+        const Family* f = fams.of(s);
+        if (!f)
+            return "";
+        FamState& fs = st[f];
+        if (!fs.allGone.empty())
+            return fs.allGone;
+        if (f->eevee)
+        {
+            if (s != EEVEE)
+            {
+                if (auto it = fs.endGone.find(s); it != fs.endGone.end())
+                    return it->second;
+                for (const auto& [id, m] : run.mons)
+                    if (m.species == s && ownedAt(m, t))
+                        return "Dupe: " + monName(m);
+                return "";
+            }
+            for (int e : f->ends)
+                if (blockedAt(e, t).empty())
+                    return "";
+            return "Alle Entwicklungen benutzt";
+        }
+        // Verzweigt, Stamm weg: Stamm + Zwischenstufen gesperrt, von den Endstufen (Anzahl − 1) frei, wer zuerst kommt
+        // (Rabauz: zwei von drei) – hier gilt nicht „ein lebendes Mitglied sperrt alles“
+        if (f->branched && !fs.stemGone.empty())
+        {
+            if (!f->isEnd(s))
+                return fs.stemGone;
+            if (fs.endsTaken.count(s))
+                return "Schon genommen";
+            if (fs.endsTaken.size() + 1 >= f->ends.size())
+                return "Andere Endstufe schon genommen";
+            return "";
+        }
+        for (const auto& [id, m] : run.mons)
+            if (fams.of(m.species) == f && ownedAt(m, t))
+                return "Dupe: " + monName(m);
+        return "";
+    };
+    // Evoli tot/verpasst → Glücksrad unter den offenen Entwicklungen (fest aus dem Schlüssel)
+    auto spinWheel = [&](const Family* f, const std::string& key, const std::string& why, long long t) {
+        std::vector<int> open;
+        for (int e : f->ends)
+            if (blockedAt(e, t).empty())
+                open.push_back(e);
+        if (open.empty())
+            return;
+        const int pick = open[fnv(key) % open.size()];
+        st[f].endGone[pick] = "Glücksrad (" + why + ")";
+        ev.wheel[pick] = why;
+    };
+    // Familie wegen Tod oder verpasster Erstbegegnung sperren
+    auto lose = [&](int s, const std::string& key, const std::string& why, long long t) {
+        const Family* f = fams.of(s);
+        if (!f)
+            return;
+        FamState& fs = st[f];
+        if (f->eevee)
+        {
+            if (s == EEVEE)
+                spinWheel(f, key, why, t);
+            else if (!fs.endGone.count(s))
+                fs.endGone[s] = why;
+        }
+        else if (f->branched && !f->isEnd(s))
+        {
+            if (fs.stemGone.empty())
+                fs.stemGone = why;
+        }
+        else if (fs.allGone.empty())
+            fs.allGone = why;
+    };
+
+    // Alles in Spielzeit-Reihenfolge; bei gleicher Zeit: Grundstand, Begegnung, Fang, Tod
+    struct Step { long long t; int order; int enc; const RunMon* mon; };
+    std::vector<Step> steps;
+    for (size_t i = 0; i < run.encounters.size(); i++)
+        steps.push_back({run.encounters[i].playTime, 1, int(i), nullptr});
+    for (const auto& [id, m] : run.mons)
+    {
+        steps.push_back({gotAt(m), m.origin == MonOrigin::Baseline ? 0 : 2, -1, &m});
+        if (m.fate == MonFate::Dead)
+            steps.push_back({m.deathPlayTime, 3, -1, &m});
+    }
+    std::stable_sort(steps.begin(), steps.end(), [](const Step& a, const Step& b) {
+        return a.t != b.t ? a.t < b.t : a.order < b.order;
+    });
+
+    // Orte, an denen ein eigenes Pokémon gefangen wurde, ohne dass die App die Begegnung gesehen hat: Fangort zählt.
+    // baselineOnly: nur der Grundstand (vor der App) – das gilt VOR allen erfassten Begegnungen (Nicos Testspiel:
+    // Route 201 längst erledigt, ein neuer Wildkampf dort zählt nicht mehr). Danach (nach den Begegnungen) auch
+    // Fänge, deren Kampf die App verpasst hat.
+    auto fillFromMet = [&](bool baselineOnly) {
+        for (RouteResult& rr : ev.routes)
+        {
+            if (rr.state != RouteResult::Open)
+                continue;
+            const RunMon* best = nullptr;
+            for (const auto& [id, m] : run.mons)
+            {
+                const int loc = m.eggMet ? 0 : m.met;   // Eier zählen nicht als Begegnung
+                const auto& locs = d.routes[size_t(rr.route)].locs;
+                if ((baselineOnly && m.origin != MonOrigin::Baseline) || m.origin == MonOrigin::Gift || m.origin == MonOrigin::Egg
+                    || m.origin == MonOrigin::Starter || exempt(m) || std::find(locs.begin(), locs.end(), loc) == locs.end())
+                    continue;
+                if (!best || gotAt(m) < gotAt(*best) || (gotAt(m) == gotAt(*best) && m.id < best->id))
+                    best = &m;
+            }
+            if (best)
+            {
+                rr.state = RouteResult::Caught;
+                rr.monId = best->id;
+            }
+        }
+    };
+    fillFromMet(true);
+    for (const Step& sp : steps)
+    {
+        if (sp.order == 3)
+        {
+            const RunMon& m = *sp.mon;
+            lose(m.deathSpecies > 0 ? m.deathSpecies : m.species, m.id, "Tod: " + monName(m), sp.t);
+            continue;
+        }
+        if (sp.order == 0 || sp.order == 2)
+        {
+            // Erhalten: verzweigte Familie nach dem Verlust des Stamms → eine Endstufe ist genommen
+            const RunMon& m = *sp.mon;
+            const Family* f = fams.of(m.species);
+            if (f && f->branched && !f->eevee && f->isEnd(m.species) && !exempt(m) && !st[f].stemGone.empty())
+                st[f].endsTaken.insert(m.species);
+            continue;
+        }
+        const RunEncounter& e = run.encounters[size_t(sp.enc)];
+        const int r = d.routeOfLoc(e.loc);
+        if (r < 0 || e.foes.empty())
+            continue;
+        RouteResult& rr = ev.routes[size_t(r)];
+        if (rr.encounter >= 0 || rr.state != RouteResult::Open)
+        {
+            rr.later++;
+            continue;
+        }
+        std::string why;
+        if (e.kind == "double") why = "Doppelkampf";
+        else if (e.kind == "static") why = "Static";
+        else if (e.kind == "honey") why = "Honigbaum";
+        else if (e.kind == "roamer") why = "Wanderndes Pokémon";
+        else if (std::any_of(e.foes.begin(), e.foes.end(), [](const RunEncounter::Foe& f) { return f.shiny; })) why = "Shiny";
+        else if (const std::string b = blockedAt(e.foes[0].species, sp.t); !b.empty()) why = "Gesperrt – " + b;
+        if (!why.empty())
+        {
+            rr.skipped.push_back({sp.enc, why});
+            continue;
+        }
+        rr.encounter = sp.enc;
+        const RunEncounter::Foe& foe = e.foes[0];
+        if (e.result == "captured" || run.mons.count(foe.id))
+        {
+            rr.state = RouteResult::Caught;
+            rr.monId = foe.id;
+        }
+        else
+        {
+            rr.state = RouteResult::Missed;
+            lose(foe.species, foe.id, "Verpasst auf " + d.routes[size_t(r)].name, sp.t);
+        }
+    }
+
+    fillFromMet(false);
+
+    const long long END = std::numeric_limits<long long>::max();
+    for (int s = 1; s <= d.speciesCount(); s++)
+        if (std::string b = blockedAt(s, END); !b.empty())
+            ev.blocked[s] = std::move(b);
+    return ev;
+}
+
+BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const LiveBattle& b)
+{
+    BattleVerdict v;
+    const std::string kind = encounterKind(b);
+    if (kind.empty())
+        return v;   // Trainer usw.
+    const MapInfo* m = d.map(b.map);
+    const int loc = m && m->loc ? m->loc : b.label;
+    v.route = d.routeOfLoc(loc);
+    const std::string where = v.route >= 0 ? d.routes[size_t(v.route)].name : std::string();
+    std::vector<Pokemon> foes;
+    for (const auto& raw : b.enemies)
+        if (auto p = readPokemon(d, raw.data(), raw.size()))
+            foes.push_back(*p);
+    if (v.route < 0)
+    {
+        v.kind = BattleVerdict::NoRoute;
+        v.text = "Kein Ort für Erstbegegnungen";
+        return v;
+    }
+    const RouteResult& rr = ev.routes[size_t(v.route)];
+    if (rr.state != RouteResult::Open)
+    {
+        v.kind = BattleVerdict::RouteDone;
+        v.text = where + " schon erledigt";
+        return v;
+    }
+    if (kind == "double") { v.kind = BattleVerdict::Double; v.text = "Doppelkampf – zählt nicht"; return v; }
+    if (kind != "wild" && kind != "safari") { v.kind = BattleVerdict::Exempt; v.text = "Static – frei"; return v; }
+    if (std::any_of(foes.begin(), foes.end(), [](const Pokemon& p) { return p.shiny; }))
+    {
+        v.kind = BattleVerdict::Shiny;
+        v.text = "Shiny – immer frei";
+        return v;
+    }
+    if (!foes.empty())
+        if (auto it = ev.blocked.find(foes[0].species); it != ev.blocked.end())
+        {
+            v.kind = BattleVerdict::Blocked;
+            v.text = speciesName(d, foes[0].species) + " gesperrt (" + it->second + ") – nächste zählt";
+            return v;
+        }
+    v.kind = BattleVerdict::Counts;
+    v.text = "Erstbegegnung " + where + " – zählt";
+    return v;
+}
+
+} // namespace nuzlocke

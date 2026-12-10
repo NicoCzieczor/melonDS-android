@@ -7,6 +7,7 @@
 #include "nuzlocke/core/catch_calc.h"
 #include "nuzlocke/core/damage_calc.h"
 #include "nuzlocke/core/duo_client.h"
+#include "nuzlocke/core/encounters.h"
 #include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/locator.h"
 #include "nuzlocke/core/pokedex.h"
@@ -586,6 +587,93 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
     out["graves"] = std::move(graveList);
     out["goneList"] = std::move(goneList);
     return out;
+}
+
+// ── Begegnungen ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle)
+{
+    static const RunState empty;
+    const RunState& r = run ? *run : empty;
+    const EncounterEval ev = evaluateEncounters(d, r);
+    const MapInfo* at = live ? d.map(live->map) : nullptr;
+    const int here = at ? d.routeOfLoc(at->loc) : -1;
+
+    auto sprite = [&](int species, int gameForm) {
+        const int form = validSpecies(d, species) ? d.formIndex(species, gameForm) : -1;
+        return form >= 0 ? d.species[size_t(species)].forms[size_t(form)].sprite : std::to_string(species);
+    };
+    auto foeChip = [&](const RunEncounter::Foe& f) {
+        return json{{"key", f.id}, {"species", f.species}, {"form", f.form}, {"sprite", sprite(f.species, f.form)},
+                    {"nick", speciesName(d, f.species)}, {"level", f.level}, {"shiny", f.shiny}, {"fate", ""}};
+    };
+    auto monChip = [&](const RunMon& m) {
+        return json{{"key", m.id}, {"species", m.species}, {"form", 0}, {"sprite", sprite(m.species, 0)},
+                    {"nick", m.nick.empty() ? speciesName(d, m.species) : m.nick}, {"level", m.level}, {"shiny", false},
+                    {"fate", fateName(m.fate)}};
+    };
+    auto resultText = [](const std::string& res, bool caught) -> std::string {
+        if (caught || res == "captured") return "gefangen";
+        if (res == "win") return "besiegt";
+        if (res == "fled") return "geflohen";
+        if (res == "enemyFled") return "Pokémon geflohen";
+        if (res == "lose") return "verloren";
+        if (res == "draw") return "unentschieden";
+        return "nicht gefangen";
+    };
+
+    json rows = json::array();
+    int caught = 0, missed = 0, open = 0;
+    for (const RouteResult& rr : ev.routes)
+    {
+        json row = {{"name", d.routes[size_t(rr.route)].name}, {"here", rr.route == here}, {"later", rr.later},
+                    {"before", rr.state == RouteResult::Caught && rr.encounter < 0}, {"mon", nullptr}, {"result", ""},
+                    {"time", ""}};
+        row["state"] = rr.state == RouteResult::Caught ? "caught" : rr.state == RouteResult::Missed ? "missed" : "open";
+        caught += rr.state == RouteResult::Caught;
+        missed += rr.state == RouteResult::Missed;
+        open += rr.state == RouteResult::Open;
+        if (rr.encounter >= 0)
+        {
+            const RunEncounter& e = r.encounters[size_t(rr.encounter)];
+            row["mon"] = foeChip(e.foes[0]);
+            row["result"] = resultText(e.result, rr.state == RouteResult::Caught);
+            row["time"] = playTimeText(e.playTime);
+        }
+        if (rr.state == RouteResult::Caught)
+            if (auto it = r.mons.find(rr.monId); it != r.mons.end())
+                row["mon"] = monChip(it->second);
+        json skipped = json::array();
+        for (const RouteResult::Skip& s : rr.skipped)
+        {
+            const RunEncounter::Foe& f = r.encounters[size_t(s.encounter)].foes[0];
+            skipped.push_back({{"species", f.species}, {"sprite", sprite(f.species, f.form)}, {"name", speciesName(d, f.species)},
+                               {"why", s.why}});
+        }
+        row["skipped"] = std::move(skipped);
+        rows.push_back(std::move(row));
+    }
+
+    json starter = nullptr;
+    for (const auto& [id, m] : r.mons)
+        if (m.origin == MonOrigin::Starter)
+            starter = monChip(m);
+
+    json blocked = json::array();
+    for (const auto& [s, why] : ev.blocked)
+        blocked.push_back({{"species", s}, {"name", speciesName(d, s)}, {"sprite", std::to_string(s)}, {"why", why}});
+
+    json verdict = nullptr;
+    if (battle)
+    {
+        const BattleVerdict v = judgeBattle(d, ev, *battle);
+        static const char* const kinds[] = {"none", "counts", "done", "blocked", "double", "exempt", "shiny", "noRoute"};
+        if (v.kind != BattleVerdict::None)
+            verdict = {{"kind", kinds[v.kind]}, {"text", v.text}, {"route", v.route}};
+    }
+
+    return {{"hasRun", run != nullptr}, {"here", here}, {"counts", {{"caught", caught}, {"missed", missed}, {"open", open}}},
+            {"starter", starter}, {"rows", std::move(rows)}, {"blocked", std::move(blocked)}, {"battle", verdict}};
 }
 
 // ── Duo ─────────────────────────────────────────────────────────────────────────────────────────────────────────

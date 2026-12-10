@@ -179,6 +179,14 @@ struct MapInfo
     bool wild = false;        // Karte hat wilde Pokémon (Originaldaten)
 };
 
+// Ort für die Erstbegegnung (Phase 8): Routen und Gebiete in Spielreihenfolge (Hub locations.js + Städte mit wilden
+// Pokémon), je Ort die Fangort-Nummern, die dazu gehören (Siegesstraße hat zwei)
+struct RouteInfo
+{
+    std::string name;         // „Route 201“, „Kraterberg“
+    std::vector<int> locs;    // Fangort-Nummern (metLocation, MapInfo::loc)
+};
+
 class GameData
 {
 public:
@@ -211,6 +219,8 @@ public:
     std::vector<Fight> fights;
     // Karten, Index = Map-Header-Nummer (pret generated/map_headers.txt)
     std::vector<MapInfo> maps;
+    // Orte für die Erstbegegnung in Spielreihenfolge
+    std::vector<RouteInfo> routes;
 
     int speciesCount() const { return species.empty() ? 0 : int(species.size()) - 1; }
     int moveCount() const { return moves.empty() ? 0 : int(moves.size()) - 1; }
@@ -225,6 +235,8 @@ public:
     const MapInfo* map(int id) const { return id >= 0 && id < int(maps.size()) ? &maps[size_t(id)] : nullptr; }
     // Ortsname einer Karte (wie beim Fangort); nullptr = unbekannt
     const NamePair* mapLocation(int id) const { const MapInfo* m = map(id); return m ? metLocation(m->loc) : nullptr; }
+    // Ort (Index in routes) zu einer Fangort-Nummer; -1 = keiner
+    int routeOfLoc(int loc) const;
 };
 
 // Fortschritt in den Story-Kämpfen. Mit Spielstand: SaveContents::fightsDone (je Kampf über seinen Marker).

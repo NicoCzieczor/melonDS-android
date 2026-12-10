@@ -56,6 +56,12 @@ std::string runJson(int instanceId);
 // Protokoll für „Verlauf“ (views::runLog, älteste zuerst). Hängt nur am Run.
 std::string runLogJson(int instanceId);
 
+// Laufender Kampf: steigt bei Beginn und Ende (core/battle) – billig, auch bei geschlossenem PokéHub pollbar
+uint64_t battleRevision(int instanceId);
+// Seite „Begegnungen“ (views::routes): Erstbegegnung je Ort, gesperrte Arten, Urteil über den laufenden Wildkampf.
+// Hängt an Run, Live-Stand (Ort) und Kampf → nach liveRevision-, runRevision- oder battleRevision-Wechsel neu holen.
+std::string routesJson(int instanceId);
+
 // Tod von Hand zurücknehmen (Schlüssel PID-TID-SID); wirkt beim nächsten Lesevorgang, danach steigt runRevision
 void reviveMon(int instanceId, const std::string& key);
 // Von Hand als tot markieren (z. B. Tote von vor der App); wirkt wie reviveMon beim nächsten Lesevorgang

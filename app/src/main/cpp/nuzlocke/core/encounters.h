@@ -1,0 +1,96 @@
+// PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
+//
+// Begegnungen (Phase 8, Regeln von Nico und Freund: CLAUDE.md 10.1): aus einem Kampf (battle.h) wird ein Eintrag im
+// Run (RunEncounter) – nur Wildkämpfe, Trainer/Link/Kampfzone/Pal-Park/Fang-Tutorial zählen nicht.
+// Kein Qt, kein melonDS, keine Threads.
+
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "nuzlocke/core/battle.h"
+#include "nuzlocke/core/run_state.h"
+
+namespace nuzlocke {
+
+class GameData;
+
+// Art der Begegnung (RunEncounter::kind) aus Kampfart und Kampf-Status; "" = keine Wildbegegnung (Trainer usw.)
+std::string encounterKind(const LiveBattle& b);
+
+// Beendeter Kampf → Eintrag für den Run; nullopt = keine Wildbegegnung oder kein Gegner lesbar
+std::optional<RunEncounter> encounterFromBattle(const GameData& d, const LiveBattle& b, int64_t nowMs);
+
+// Lesbare Zeile fürs Log: „Wildkampf: Staralili (Lv 3) auf Route 201“ (+ „ – geflohen“, wenn beendet)
+std::string describeBattle(const GameData& d, const LiveBattle& b);
+
+// ── Regeln (CLAUDE.md 10.1, Stand „GILT“ vom 07.12.2026) ───────────────────────────────────────────────────────
+//
+// Entwicklungsreihe („Familie“) aus den Entwicklungsdaten: alle Arten, die über Entwicklungen verbunden sind. Nico und
+// Freund: Familien aus den Originaldaten – Randomizer ändern nur die Methoden, nicht die Ziele (geprüft 07.12.).
+struct Family
+{
+    std::vector<int> members;    // aufsteigend
+    std::vector<int> ends;       // Endstufen (entwickeln sich nicht weiter)
+    bool branched = false;       // mehr als eine Endstufe (Trasla, Schneppke, Rabauz …)
+    bool eevee = false;          // Evoli-Reihe: jede Entwicklung für sich (Glücksrad)
+    bool isEnd(int species) const;
+};
+class Families
+{
+public:
+    explicit Families(const GameData& d);
+    // Familie einer Art; nullptr = unbekannt
+    const Family* of(int species) const;
+    const std::vector<Family>& all() const { return list; }
+
+private:
+    std::vector<Family> list;
+    std::vector<int> index;      // Art → Index in list, -1
+};
+
+// Auswertung eines Runs: je Ort die Erstbegegnung und welche Arten gerade gesperrt sind.
+// Ablauf in Spielzeit-Reihenfolge (Grundstand, Begegnungen, Fänge, Tode):
+//  - Es zählt nur die erste Begegnung je Ort. Nicht mit: Doppelkämpfe, Statics/Honigbaum/Wanderer (beim Erhalten
+//    frei), Shinys (immer frei), gesperrte Familie (Reroll: die nächste zählt).
+//  - Gefangen (Ergebnis „gefangen“ oder das Pokémon taucht im Run auf) sperrt die Familie (Dupe), verpasst sperrt sie
+//    für immer, Tod sperrt sie für immer – auch bei Geschenken/Statics.
+//  - Verzweigte Familien: lebt ein eigenes Mitglied → alles Dupe. Stamm/Zwischenstufe tot oder bei der Erstbegegnung
+//    verpasst → Stamm + Zwischenstufen weg, von den Endstufen bleiben (Anzahl − 1) frei, wer zuerst kommt. Endstufe tot
+//    oder verpasst → ganze Familie weg.
+//  - Evoli: jede Entwicklung für sich (gefangen/entwickelt, tot, verpasst). Evoli tot oder verpasst → Glücksrad unter
+//    den noch offenen Entwicklungen (fest aus dem Schlüssel berechnet, beide Apps sehen dasselbe). Evoli selbst ist
+//    frei, solange eine Entwicklung offen ist.
+// Die App zeigt nur an, sie erzwingt nichts (Gentlemen's Agreement).
+struct RouteResult
+{
+    int route = -1;              // Index in GameData::routes
+    enum State { Open, Caught, Missed } state = Open;
+    int encounter = -1;          // zählende Begegnung (Index in RunState::encounters), -1 = noch keine
+    std::string monId;           // Caught: Schlüssel des gefangenen Pokémon
+    struct Skip { int encounter = -1; std::string why; };
+    std::vector<Skip> skipped;   // Begegnungen davor, die nicht zählten (mit Grund)
+    int later = 0;               // Begegnungen danach (egal)
+};
+struct EncounterEval
+{
+    std::vector<RouteResult> routes;          // je GameData::routes
+    std::map<int, std::string> blocked;       // Art → Grund („Dupe: Bidiza“, „Verpasst auf Route 203“, „Tod: Kirlia“, „Glücksrad“)
+    std::map<int, std::string> wheel;         // Evoli-Glücksrad: gesperrte Entwicklung → wodurch („Evoli tot“)
+};
+EncounterEval evaluateEncounters(const GameData& d, const RunState& run);
+
+// Zählt ein (laufender) Wildkampf als Erstbegegnung?
+struct BattleVerdict
+{
+    enum Kind { None, Counts, RouteDone, Blocked, Double, Exempt, Shiny, NoRoute } kind = None;
+    int route = -1;
+    std::string text;            // „Erstbegegnung Route 203 – zählt“, „Route 203 schon erledigt“ …
+};
+BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const LiveBattle& b);
+
+} // namespace nuzlocke

@@ -1,6 +1,7 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 
 #include "nuzlocke/core/session.h"
+#include "nuzlocke/core/encounters.h"
 #include "nuzlocke/core/log.h"
 #include "nuzlocke/core/save_block.h"
 #include "nuzlocke/core/tracker.h"
@@ -82,9 +83,17 @@ void Session::workerLoop()
             }
         }
         const bool fresh = locator.update(ramCopy.data(), ramCopy.size(), ramFrame);
+        // Kämpfe: mit den Team-Strukturen, die der Locator gerade gefunden hat (liest den RAM-Puffer, also vor der Rückgabe)
+        const bool battleChanged = battles.update(ramCopy.data(), ramCopy.size(), locator.parties());
+        endedBattle = battles.ended();
         std::string dumpDir;
         {
             std::lock_guard<std::mutex> lock(liveMutex);
+            if (battleChanged)
+            {
+                battleNow = battles.current();
+                battleRev.fetch_add(1, std::memory_order_release);
+            }
             const LocatorStatus& s = locator.status();
             const bool statusChanged = s.state != liveNow.status.state || s.address != liveNow.status.address;
             liveNow.status = s;
@@ -150,6 +159,22 @@ void Session::trackRun()
     else if (save && st.playTime >= 0)
         entries = tracker.tick(st.playTime, now);   // fehlende Pokémon gelten nach 30 s Spielzeit als weg
 
+    // Kämpfe ins Log; ein beendeter Wildkampf kommt in den Run (nur bei laufender Spielzeit – wie die Ereignisse)
+    if (const auto cur = battles.current(); cur && cur != loggedBattle)
+    {
+        loggedBattle = cur;
+        Log::write(describeBattle(*data, *cur));
+    }
+    bool encountered = false;
+    if (endedBattle)
+    {
+        Log::write(describeBattle(*data, *endedBattle));
+        if (save && st.ticking)
+            if (auto e = encounterFromBattle(*data, *endedBattle, now))
+                encountered = tracker.encounter(std::move(*e));
+        endedBattle.reset();
+    }
+
     const RunState* run = tracker.state();
     if (!run)
         return;
@@ -170,7 +195,7 @@ void Session::trackRun()
             Log::write(std::string(f.dead ? "Als tot markieren" : "Tod zurücknehmen") + " ging nicht: " + f.id
                        + " ist im Run unbekannt oder schon " + (f.dead ? "tot/verschwunden" : "lebendig"));
 
-    if (!entries.empty() || revived || otherRun)
+    if (!entries.empty() || revived || encountered || otherRun)
     {
         publishedRun = run->fileStem();
         auto copy = std::make_shared<const RunState>(*run);
@@ -179,7 +204,7 @@ void Session::trackRun()
         runRev.fetch_add(1, std::memory_order_release);
     }
     // Speichern: sofort bei Ereignissen (ein Tod darf nicht verloren gehen), sonst höchstens alle 30 s
-    if (tracker.dirty() && (!entries.empty() || revived || now - lastFlushMs >= 30000))
+    if (tracker.dirty() && (!entries.empty() || revived || encountered || now - lastFlushMs >= 30000))
     {
         if (!tracker.flush())
             Log::write("Run konnte nicht gespeichert werden (Ordner: " + runDir + ")");
@@ -197,6 +222,12 @@ void Session::setRunDir(const std::string& dir)
 {
     std::lock_guard<std::mutex> lock(liveMutex);
     runDir = dir;
+}
+
+std::shared_ptr<const LiveBattle> Session::battle() const
+{
+    std::lock_guard<std::mutex> lock(liveMutex);
+    return battleNow;
 }
 
 std::shared_ptr<const RunState> Session::run() const

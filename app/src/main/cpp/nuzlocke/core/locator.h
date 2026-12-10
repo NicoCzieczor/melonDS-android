@@ -137,6 +137,9 @@ public:
     // Box-Block nur bei Änderungen, er kann in der anderen Hälfte der Datei neuer sein). Sonst nullptr.
     std::shared_ptr<const LiveSave> runSave() const;
 
+    // Alle Team-Strukturen beim letzten Lesen (auch die der Kämpfe) – für BattleWatch, spart eine zweite Suche
+    const std::vector<PartyCopy>& parties() const { return lastParties; }
+
     // Diagnose: Lesevorgänge in Folge ohne bestätigten Stand (erst ab dem ersten Fund) und Grund beim letzten.
     // Ab 8 in Folge (≈ 2 s) schreibt der Locator den Grund ins Log, danach alle ≈ 5 s eine Zusammenfassung.
     int unstableReads() const { return unstable; }
@@ -169,6 +172,7 @@ private:
     uint64_t publishedSig = 0;
     int missed = 0;
     std::shared_ptr<const LiveSave> published;
+    std::vector<PartyCopy> lastParties;
 
     int unstable = 0, noCopyReads = 0, changedReads = 0;
     std::map<std::string, int> reasons;   // Gründe in der laufenden Störung, mit Anzahl

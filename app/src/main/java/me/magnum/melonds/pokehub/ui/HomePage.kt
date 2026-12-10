@@ -134,7 +134,8 @@ fun HomePage(entry: HubEntry, live: JsonObject?, run: JsonObject?, duo: JsonObje
                 "Kämpfe, Level-Cap und Friedhof."
             }
             MenuRow(HubPage.RUN.icon, HubPage.RUN.title, runText, showDivider = true) { onOpen(HubPage.RUN) }
-            MenuRow(HubPage.HISTORY.icon, HubPage.HISTORY.title, "Fänge, Tode und Entwicklungen dieses Runs.", showDivider = false) { onOpen(HubPage.HISTORY) }
+            MenuRow(HubPage.HISTORY.icon, HubPage.HISTORY.title, "Fänge, Tode und Entwicklungen dieses Runs.", showDivider = true) { onOpen(HubPage.HISTORY) }
+            MenuRow(HubPage.ROUTES.icon, HubPage.ROUTES.title, "Erstbegegnung je Route und gesperrte Arten.", showDivider = false) { onOpen(HubPage.ROUTES) }
         }
 
         SectionLabel("Soul Link")

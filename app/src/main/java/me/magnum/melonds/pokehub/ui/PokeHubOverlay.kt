@@ -78,6 +78,9 @@ fun PokeHubOverlay(controller: PokeHubController) {
         keyboard?.hide()
     }
 
+    // Phase 8: dezentes Schild bei einer Erstbegegnung (nur bei geschlossenem PokéHub)
+    EncounterBadge(controller)
+
     AnimatedVisibility(
         visible = controller.isOpen,
         enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 16 },
@@ -142,6 +145,7 @@ fun PokeHubOverlay(controller: PokeHubController) {
                                         HubPage.CATCH -> CatchPage(shown)
                                         HubPage.DAMAGE -> DamagePage(shown)
                                         HubPage.DUO -> DuoPage(shown, controller)
+                                        HubPage.ROUTES -> RoutesPage(shown, controller)
                                     }
                                 }
                             }
@@ -170,6 +174,7 @@ private fun LivePolling(controller: PokeHubController) {
         var seenDuo = Long.MIN_VALUE
         var seenDuoData = Long.MIN_VALUE
         var seenLinks = Long.MIN_VALUE
+        var seenBattle = Long.MIN_VALUE
         while (isActive) {
             // Duo: Status, beide Seiten, KP des Partners (eigene Revision im Duo-Client)
             val duoRevision = DuoNative.revision()
@@ -192,6 +197,12 @@ private fun LivePolling(controller: PokeHubController) {
             val liveRevision = PokeHubNative.liveRevision()
             val runRevision = PokeHubNative.runRevision()
             val dataRevision = PokeHubNative.dataRevision()
+            val battleRevision = PokeHubNative.battleRevision()
+            // Begegnungen: hängen an Live-Stand (Ort), Run und Kampf
+            if (liveRevision != seenLive || runRevision != seenRun || dataRevision != seenData || battleRevision != seenBattle) {
+                seenBattle = battleRevision
+                withContext(Dispatchers.Default) { parseObject(PokeHubNative.routesJson()) }?.let { controller.routes = it }
+            }
             if (liveRevision != seenLive || runRevision != seenRun || dataRevision != seenData) {
                 val logToo = runRevision != seenRun || dataRevision != seenData
                 seenLive = liveRevision

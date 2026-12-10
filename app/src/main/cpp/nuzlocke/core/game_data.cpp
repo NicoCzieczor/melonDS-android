@@ -256,6 +256,9 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                 x.wild = get<bool>(m, "wild");
                 d->maps.push_back(std::move(x));
             }
+        if (auto rs = j.find("routes"); rs != j.end())
+            for (const json& r : *rs)
+                d->routes.push_back({get<std::string>(r, "name"), get<std::vector<int>>(r, "locs")});
         if (auto m = j.find("metLocations"); m != j.end())
         {
             for (auto it = m->begin(); it != m->end(); ++it)
@@ -311,6 +314,16 @@ const BattleData* GameData::battleData(int sp, int form) const
         return nullptr;
     const SpeciesInfo& s = species[sp];
     return form >= 0 && form < int(s.forms.size()) ? static_cast<const BattleData*>(&s.forms[form]) : &s;
+}
+
+int GameData::routeOfLoc(int loc) const
+{
+    if (loc <= 0)
+        return -1;
+    for (size_t i = 0; i < routes.size(); i++)
+        if (std::find(routes[i].locs.begin(), routes[i].locs.end(), loc) != routes[i].locs.end())
+            return int(i);
+    return -1;
 }
 
 const NamePair* GameData::metLocation(int id) const
