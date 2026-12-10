@@ -430,8 +430,37 @@ json runLog(const GameData& d, const RunState* run)
     json out = json::array();
     if (!run)
         return out;
+    // Erstbegegnungen (Phase 8): gefangene markieren den Fang („Erstbegegnung“), verpasste kommen als eigener Eintrag
+    // „missed“ an ihre Stelle in der Zeit
+    const EncounterEval ev = evaluateEncounters(d, *run);
+    std::map<std::string, std::string> firstCatch;   // Schlüssel → Ort
+    std::vector<std::pair<long long, json>> missed;
+    for (const RouteResult& rr : ev.routes)
+    {
+        if (rr.encounter < 0)
+            continue;
+        const RunEncounter& enc = run->encounters[size_t(rr.encounter)];
+        const std::string where = d.routes[size_t(rr.route)].name;
+        if (rr.state == RouteResult::Caught)
+            firstCatch[rr.monId] = where;
+        else if (rr.state == RouteResult::Missed && !enc.foes.empty())
+        {
+            const RunEncounter::Foe& f = enc.foes[0];
+            const std::string how = enc.result == "win" ? "besiegt" : enc.result == "fled" ? "geflohen"
+                                  : enc.result == "enemyFled" ? "Pokémon geflohen" : enc.result == "lose" ? "verloren"
+                                  : "nicht gefangen";
+            missed.emplace_back(enc.playTime, json{{"type", "missed"}, {"time", playTimeText(enc.playTime)},
+                                                   {"chapter", enc.badges}, {"name", speciesName(d, f.species)},
+                                                   {"species", f.species},
+                                                   {"sub", "Lv " + std::to_string(f.level) + " · " + where + " · " + how}});
+        }
+    }
+    std::stable_sort(missed.begin(), missed.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t nextMissed = 0;
     for (const RunLogEntry& e : run->log)
     {
+        while (nextMissed < missed.size() && missed[nextMissed].first < e.playTime)
+            out.push_back(std::move(missed[nextMissed++].second));
         const std::string& type = e.type;
         json m = {{"type", type}, {"time", playTimeText(e.playTime)}, {"chapter", e.badges}};
         std::vector<std::string> sub;
@@ -471,6 +500,7 @@ json runLog(const GameData& d, const RunState* run)
                 if (e.level) sub.push_back("Lv " + std::to_string(e.level));
                 if (e.met) sub.push_back(placeName(d, e.met));
                 if (type != "gift" && e.ball) sub.push_back(itemName(d, e.ball));
+                if (type == "catch" && firstCatch.count(e.id)) sub.push_back("Erstbegegnung");
             }
             else if (type == "hatch") { if (e.met) sub.push_back(placeName(d, e.met)); }
             else if (type == "evolve") sub.push_back("aus " + speciesName(d, e.from) + " · Lv " + std::to_string(e.level));
@@ -487,6 +517,8 @@ json runLog(const GameData& d, const RunState* run)
         m["sub"] = join(sub, " · ");
         out.push_back(std::move(m));
     }
+    while (nextMissed < missed.size())
+        out.push_back(std::move(missed[nextMissed++].second));
     return out;
 }
 

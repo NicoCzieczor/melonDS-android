@@ -47,13 +47,14 @@ import kotlinx.serialization.json.JsonObject
 // „Wichtig | Alles“: Alles zeigt auch Level-Ups. Daten: controller.runLog (views::runLog).
 
 /** Wichtige Ereignisse → große Karte, alles andere → schmale Zeile */
-private val MAJOR = setOf("catch", "starter", "gift", "egg", "hatch", "evolve", "death", "revive", "badge")
+private val MAJOR = setOf("catch", "starter", "gift", "egg", "hatch", "evolve", "death", "revive", "badge", "missed")
 
 private fun typeColor(t: String): Color = when (t) {
     "catch", "starter" -> Color(0xFF50E880)
     "gift", "egg", "hatch" -> HubColors.accent
     "evolve" -> Color(0xFFA78BFA)
     "death" -> Color(0xFFE0566A)
+    "missed" -> HubColors.warning   // verpasste Erstbegegnung (Phase 8)
     "revive" -> Color(0xFF40C8CC)
     "badge" -> Color(0xFFE8C547)
     else -> Color(0xFF8899CC)
@@ -72,6 +73,7 @@ private fun typeLabel(t: String): String = when (t) {
     "badge" -> "Orden"
     "level" -> "Level"
     "gone" -> "Verschwunden"
+    "missed" -> "Verpasst"
     "rewind" -> "Savestate"
     else -> t
 }
