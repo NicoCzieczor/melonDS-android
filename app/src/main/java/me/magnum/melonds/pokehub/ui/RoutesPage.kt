@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -69,7 +70,7 @@ private fun verdictColor(kind: String): Color = when (kind) {
 
 @Composable
 fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
-    var filter by entry.state("filter") { mutableStateOf("all") }   // all | open | done
+    var showAll by entry.state("showAll") { mutableStateOf(false) }   // false = kurze Liste (davor, hier, nächste 3)
     val listState = entry.state("list") { LazyListState() }
     val expanded = entry.state("expanded") { mutableStateMapOf<String, Boolean>() }
     var showBlocked by entry.state("blocked") { mutableStateOf(false) }
@@ -77,15 +78,8 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
     val page = controller.routes
     val rows = page.arr("rows").objects()
     val here = page.int("here")
-    val shown = remember(rows, filter) {
-        rows.filter {
-            when (filter) {
-                "open" -> it.str("state") == "open"
-                "done" -> it.str("state") != "open"
-                else -> true
-            }
-        }
-    }
+    val near = page.arr("near")?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } ?: emptyList()
+    val shown = remember(rows, near, showAll) { if (showAll) rows else near.mapNotNull { rows.getOrNull(it) } }
     val c = HubColors
 
     LazyColumn(
@@ -132,17 +126,8 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
                     )
             }
         }
-        item {
-            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                Segmented(
-                    options = listOf(SegOption("all", "Alle"), SegOption("done", "Erledigt"), SegOption("open", "Offen")),
-                    current = filter,
-                    onPick = { filter = it },
-                )
-            }
-        }
         val starter = page.obj("starter")
-        if (starter != null && filter != "open") {
+        if (starter != null && showAll) {
             item { StarterRow(starter) }
         }
         items(shown, key = { it.str("name") }) { row ->
@@ -153,6 +138,23 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
                 expanded = expanded[name] == true,
                 onToggle = { expanded[name] = expanded[name] != true },
             )
+        }
+        // Ausklappen: alle Orte (Nico 10.12.: nicht ewig scrollen müssen)
+        if (rows.size > near.size) {
+            item {
+                Text(
+                    text = if (showAll) "▴ Nur die nächsten Orte" else "▾ Alle " + rows.size + " Orte anzeigen",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = c.accent,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showAll = !showAll }
+                        .padding(vertical = 10.dp),
+                )
+            }
         }
         // Gesperrte Arten: eingeklappt, Symbol antippen zeigt den Grund
         val blocked = page.arr("blocked").objects()
@@ -171,7 +173,7 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
                 )
             }
             if (showBlocked) {
-                item { BlockedGrid(blocked, blockedPick) { blockedPick = if (blockedPick == it) -1 else it } }
+                item { BlockedGrid(blocked, page.obj("blockedCounts"), blockedPick) { blockedPick = if (blockedPick == it) -1 else it } }
             }
         }
     }
@@ -323,9 +325,19 @@ private fun MonChip(mon: JsonObject, grey: Boolean = false) {
     }
 }
 
+/** Farbe einer Sperre nach Grund (Nico 10.12.): verpasst, tot, Glücksrad, Dupe */
+private fun blockColor(kind: String): Color = when (kind) {
+    "missed" -> HubColors.warning
+    "dead" -> MissedRed
+    "wheel" -> Color(0xFFA78BFA)
+    else -> Color(0xFF8899CC)
+}
+
+private val BLOCK_KINDS = listOf("missed" to "Verpasst", "dead" to "Tot", "wheel" to "Glücksrad", "dupe" to "Dupe")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BlockedGrid(blocked: List<JsonObject>, picked: Int, onPick: (Int) -> Unit) {
+private fun BlockedGrid(blocked: List<JsonObject>, counts: JsonObject?, picked: Int, onPick: (Int) -> Unit) {
     val c = HubColors
     Column(
         modifier = Modifier
@@ -336,6 +348,15 @@ private fun BlockedGrid(blocked: List<JsonObject>, picked: Int, onPick: (Int) ->
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Legende mit Anzahl
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+            BLOCK_KINDS.filter { counts.int(it.first) > 0 }.forEach { (kind, label) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(blockColor(kind)))
+                    Text(text = " $label " + counts.int(kind), fontSize = 12.sp, color = c.text)
+                }
+            }
+        }
         val pick = blocked.firstOrNull { it.int("species") == picked }
         Text(
             text = if (pick != null) pick.str("name") + ": " + pick.str("why") else "Antippen zeigt, warum eine Art gesperrt ist.",
@@ -346,10 +367,12 @@ private fun BlockedGrid(blocked: List<JsonObject>, picked: Int, onPick: (Int) ->
         FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             blocked.forEach { b ->
                 val species = b.int("species")
+                val tone = blockColor(b.str("kind"))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (species == picked) c.surfaceHover else c.window)
+                        .background(c.tint(c.window, tone, if (species == picked) 0.45f else 0.2f))
+                        .border(1.dp, c.tint(c.window, tone, 0.6f), RoundedCornerShape(8.dp))
                         .clickable { onPick(species) }
                         .padding(2.dp),
                 ) {

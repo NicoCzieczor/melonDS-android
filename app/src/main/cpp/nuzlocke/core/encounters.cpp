@@ -377,6 +377,18 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     return ev;
 }
 
+std::string blockKind(const std::string& why)
+{
+    std::string w = why;
+    if (w.rfind("bei ", 0) == 0)
+        if (const size_t colon = w.find(": "); colon != std::string::npos)
+            w = w.substr(colon + 2);
+    if (w.rfind("Verpasst", 0) == 0) return "missed";
+    if (w.rfind("Tod", 0) == 0) return "dead";
+    if (w.rfind("Glücksrad", 0) == 0) return "wheel";
+    return "dupe";
+}
+
 BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const LiveBattle& b)
 {
     BattleVerdict v;

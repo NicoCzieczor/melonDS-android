@@ -701,10 +701,54 @@ json routes(const GameData& d, const RunState* run, const SaveContents* live, co
         if (m.origin == MonOrigin::Starter)
             starter = monChip(m);
 
-    json blocked = json::array();
+    // Gesperrte Arten nach Grund (Nico 10.12.: farblich unterscheiden), wichtigste zuerst
+    static const std::vector<std::string> kindOrder = {"missed", "dead", "wheel", "dupe"};
+    std::vector<std::pair<int, int>> order;   // (Rang der Art, Nummer)
+    json blockedCounts = {{"missed", 0}, {"dead", 0}, {"wheel", 0}, {"dupe", 0}};
     for (const auto& [s, why] : ev.blocked)
+    {
+        const std::string kind = blockKind(why);
+        blockedCounts[kind] = blockedCounts[kind].get<int>() + 1;
+        order.emplace_back(int(std::find(kindOrder.begin(), kindOrder.end(), kind) - kindOrder.begin()), s);
+    }
+    std::sort(order.begin(), order.end());
+    json blocked = json::array();
+    for (const auto& [rank, s] : order)
+    {
+        const std::string& why = ev.blocked.at(s);
         blocked.push_back({{"species", s}, {"name", speciesName(d, s)}, {"sprite", std::to_string(s)}, {"why", why},
-                           {"partner", fromPartner.count(s) > 0}});
+                           {"kind", kindOrder[size_t(rank)]}, {"partner", fromPartner.count(s) > 0}});
+    }
+
+    // Kurze Liste: der erledigte Ort davor, der Ort, an dem man steht, und die nächsten 3 offenen (ab hier bzw. ab
+    // dem ersten offenen Ort)
+    json near = json::array();
+    {
+        const int n = int(ev.routes.size());
+        auto isOpen = [&](int i) { return ev.routes[size_t(i)].state == RouteResult::Open; };
+        int start = here >= 0 ? here : 0;
+        while (start < n && !isOpen(start))
+            start++;
+        std::set<int> pick;
+        if (here >= 0)
+            pick.insert(here);
+        // Der Ort davor: steht man auf einem erledigten Ort, ist er es selbst – sonst der letzte erledigte davor
+        if (here < 0 || isOpen(here))
+            for (int i = std::min(start, n) - 1; i >= 0; i--)
+                if (!isOpen(i))
+                {
+                    pick.insert(i);
+                    break;
+                }
+        for (int i = start, taken = 0; i < n && taken < 3; i++)
+            if (isOpen(i))
+            {
+                pick.insert(i);
+                taken++;
+            }
+        for (int i : pick)
+            near.push_back(i);
+    }
 
     json verdict = nullptr;
     if (battle)
@@ -716,7 +760,8 @@ json routes(const GameData& d, const RunState* run, const SaveContents* live, co
     }
 
     return {{"hasRun", run != nullptr}, {"here", here}, {"counts", {{"caught", caught}, {"missed", missed}, {"open", open}}},
-            {"starter", starter}, {"rows", std::move(rows)}, {"blocked", std::move(blocked)}, {"battle", verdict}};
+            {"starter", starter}, {"rows", std::move(rows)}, {"near", std::move(near)}, {"blocked", std::move(blocked)},
+            {"blockedCounts", std::move(blockedCounts)}, {"battle", verdict}};
 }
 
 // ── Duo ─────────────────────────────────────────────────────────────────────────────────────────────────────────

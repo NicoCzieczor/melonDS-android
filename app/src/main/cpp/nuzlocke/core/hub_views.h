@@ -68,8 +68,11 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 // ── Begegnungen (Phase 8, Regeln CLAUDE.md 10.1, Auswertung encounters.h) ──────────────────────────────────────
 
 // Seite „Begegnungen“: { hasRun, here (Ort des Spielers, Index in rows, -1), counts: { caught, missed, open },
-//   starter: Chip | null, rows: [Ort], blocked: [{ species, name, sprite, why, partner }] (nach Nummer; partner =
-//   nur beim Soul-Link-Partner gesperrt, why „bei Kai: …“),
+//   starter: Chip | null, rows: [Ort], near: [Index in rows] (kurze Liste, Nico 10.12.: der Ort davor, der Ort, an
+//   dem man steht, und die nächsten 3 offenen – der Rest zum Ausklappen),
+//   blocked: [{ species, name, sprite, why, kind: missed|dead|wheel|dupe, partner }] (sortiert: verpasst, tot,
+//   Glücksrad, Dupe, dann Nummer; partner = nur beim Soul-Link-Partner gesperrt, why „bei Kai: …“),
+//   blockedCounts: { missed, dead, wheel, dupe },
 //   battle: { kind: counts|done|blocked|double|exempt|shiny|noRoute, text, route } | null (nur Wildkampf) }
 // Ort = { name, state: open|caught|missed, here, result (Text: „gefangen“, „geflohen“, „besiegt“ …, "" vor der App),
 //   before (vor der App gefangen – nur aus dem Fangort), time, mon: Chip | null, skipped: [{ species, sprite, why }],

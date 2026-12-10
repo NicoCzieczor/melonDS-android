@@ -85,6 +85,11 @@ struct EncounterEval
 };
 EncounterEval evaluateEncounters(const GameData& d, const RunState& run);
 
+// Art einer Sperre aus ihrem Grund (die Gründe macht evaluateEncounters, auch beim Partner): "missed" (verpasst),
+// "dead" (Tod), "wheel" (Evoli-Glücksrad), "dupe" (gefangen/genommen). Ein Partner-Grund „bei Kai: …“ zählt nach
+// dem Teil hinter dem Doppelpunkt.
+std::string blockKind(const std::string& why);
+
 // Zählt ein (laufender) Wildkampf als Erstbegegnung?
 struct BattleVerdict
 {
