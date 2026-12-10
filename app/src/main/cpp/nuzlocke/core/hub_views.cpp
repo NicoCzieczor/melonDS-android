@@ -591,11 +591,21 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
 
 // ── Begegnungen ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle)
+json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle,
+            const std::map<int, std::string>* partnerBlocked, const std::string& partnerName)
 {
     static const RunState empty;
     const RunState& r = run ? *run : empty;
-    const EncounterEval ev = evaluateEncounters(d, r);
+    EncounterEval ev = evaluateEncounters(d, r);
+    // Soul Link: Sperren des Partners gelten mit (eigener Grund hat Vorrang)
+    std::set<int> fromPartner;
+    if (partnerBlocked)
+        for (const auto& [s, why] : *partnerBlocked)
+            if (s >= 1 && s <= d.speciesCount() && !ev.blocked.count(s))
+            {
+                ev.blocked[s] = "bei " + (partnerName.empty() ? std::string("Partner") : partnerName) + ": " + why;
+                fromPartner.insert(s);
+            }
     const MapInfo* at = live ? d.map(live->map) : nullptr;
     const int here = at ? d.routeOfLoc(at->loc) : -1;
 
@@ -661,7 +671,8 @@ json routes(const GameData& d, const RunState* run, const SaveContents* live, co
 
     json blocked = json::array();
     for (const auto& [s, why] : ev.blocked)
-        blocked.push_back({{"species", s}, {"name", speciesName(d, s)}, {"sprite", std::to_string(s)}, {"why", why}});
+        blocked.push_back({{"species", s}, {"name", speciesName(d, s)}, {"sprite", std::to_string(s)}, {"why", why},
+                           {"partner", fromPartner.count(s) > 0}});
 
     json verdict = nullptr;
     if (battle)

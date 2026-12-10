@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "nuzlocke/core/encounters.h"
 #include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/games.h"
 #include "nuzlocke/core/hub_views.h"
@@ -56,7 +57,11 @@ void Host::tick(long long nowMs, Session* session, const GameData* data, const s
         if (l.save && l.status.state == LiveState::Live && l.status.ticking && identifyGame(gameCode).key == "platinum")
         {
             const SaveContents contents = readSaveBlocks(*data, l.save->general.data(), l.save->storage.data());
-            side = buildSide(contents, session->run().get());
+            const std::shared_ptr<const RunState> run = session->run();
+            side = buildSide(contents, run.get());
+            // Gesperrte Arten (Phase 8) – gelten im Soul Link für beide (CLAUDE.md 10.1)
+            if (run && run->tid == side->tid && run->sid == side->sid)
+                side->blocked = evaluateEncounters(*data, *run).blocked;
             for (bool b : l.save->partyFromBattle)
                 battle = battle || b;
         }
@@ -185,6 +190,25 @@ uint64_t Host::revision() const
 {
     std::lock_guard<std::mutex> lock(mutex_);
     return client_->revision();
+}
+
+Host::PartnerBlocks Host::partnerBlocks() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    PartnerBlocks out;
+    out.revision = client_->revision();
+    if (!client_->inSession())
+        return out;
+    const int slot = client_->mySlot();
+    if (slot != 1 && slot != 2)
+        return out;
+    const auto& partner = client_->shared().sides[size_t(2 - slot)];
+    if (partner)
+    {
+        out.name = partner->name;
+        out.blocked = partner->blocked;
+    }
+    return out;
 }
 
 nlohmann::json Host::page(const GameData& data, uint64_t dataRev)

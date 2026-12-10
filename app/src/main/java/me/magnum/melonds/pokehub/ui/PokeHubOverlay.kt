@@ -175,6 +175,7 @@ private fun LivePolling(controller: PokeHubController) {
         var seenDuoData = Long.MIN_VALUE
         var seenLinks = Long.MIN_VALUE
         var seenBattle = Long.MIN_VALUE
+        var seenRoutesDuo = Long.MIN_VALUE
         while (isActive) {
             // Duo: Status, beide Seiten, KP des Partners (eigene Revision im Duo-Client)
             val duoRevision = DuoNative.revision()
@@ -198,9 +199,11 @@ private fun LivePolling(controller: PokeHubController) {
             val runRevision = PokeHubNative.runRevision()
             val dataRevision = PokeHubNative.dataRevision()
             val battleRevision = PokeHubNative.battleRevision()
-            // Begegnungen: hängen an Live-Stand (Ort), Run und Kampf
-            if (liveRevision != seenLive || runRevision != seenRun || dataRevision != seenData || battleRevision != seenBattle) {
+            // Begegnungen: hängen an Live-Stand (Ort), Run, Kampf und den Sperren des Duo-Partners
+            if (liveRevision != seenLive || runRevision != seenRun || dataRevision != seenData || battleRevision != seenBattle
+                || duoRevision != seenRoutesDuo) {
                 seenBattle = battleRevision
+                seenRoutesDuo = duoRevision
                 withContext(Dispatchers.Default) { parseObject(PokeHubNative.routesJson()) }?.let { controller.routes = it }
             }
             if (liveRevision != seenLive || runRevision != seenRun || dataRevision != seenData) {

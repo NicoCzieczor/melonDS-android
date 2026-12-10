@@ -294,8 +294,16 @@ json sideToJson(const Side& s)
         if (m.status) j["status"] = m.status;
         mons.push_back(std::move(j));
     }
-    return {{"name", s.name}, {"tid", s.tid}, {"sid", s.sid}, {"game", s.game}, {"playTime", s.playTime},
-            {"badges", badges}, {"champion", s.champion}, {"mons", std::move(mons)}};
+    json out = {{"name", s.name}, {"tid", s.tid}, {"sid", s.sid}, {"game", s.game}, {"playTime", s.playTime},
+                {"badges", badges}, {"champion", s.champion}, {"mons", std::move(mons)}};
+    if (!s.blocked.empty())
+    {
+        json blocked = json::object();
+        for (const auto& [species, why] : s.blocked)
+            blocked[std::to_string(species)] = why;
+        out["blocked"] = std::move(blocked);
+    }
+    return out;
 }
 
 std::optional<Side> sideFromJson(const json& j)
@@ -327,6 +335,17 @@ std::optional<Side> sideFromJson(const json& j)
                 s.mons.push_back(std::move(*m));
         }
     }
+    // Gesperrte Arten: Nummer 1–493, Grund kurz und ohne Steuerzeichen (sonst leer)
+    const auto blocked = j.find("blocked");
+    if (blocked != j.end() && blocked->is_object())
+        for (auto it = blocked->begin(); it != blocked->end() && s.blocked.size() < 600; ++it)
+        {
+            int species = 0;
+            try { species = std::stoi(it.key()); } catch (...) { continue; }
+            if (species < 1 || species > 493 || std::to_string(species) != it.key())
+                continue;
+            s.blocked[species] = text(*blocked, it.key().c_str(), 80);
+        }
     return s;
 }
 

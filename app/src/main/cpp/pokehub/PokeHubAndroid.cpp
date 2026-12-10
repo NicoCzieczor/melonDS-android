@@ -51,6 +51,7 @@ std::string g_runJson[kMaxInstances];
 uint64_t g_logRevision[kMaxInstances] = {};   // runLogJson-Zwischenspeicher (+1, 0 = nichts)
 // routesJson-Zwischenspeicher: Run-Stand (+1, 0 = nichts), Live-Stand Nr., Kampf-Revision
 uint64_t g_routesRun[kMaxInstances] = {}, g_routesBuild[kMaxInstances] = {}, g_routesBattle[kMaxInstances] = {};
+uint64_t g_routesDuo[kMaxInstances] = {};     // … und Duo-Revision (Sperren des Soul-Link-Partners)
 std::string g_routesJson[kMaxInstances];
 std::string g_logJson[kMaxInstances];
 
@@ -410,13 +411,17 @@ std::string routesJson(int instanceId)
     // Revisionen vor run()/battle() lesen: lieber einmal zu oft neu bauen als einen Stand verschlucken
     const uint64_t rev = session->runRevision() + 1;
     const uint64_t battleRev = session->battleRevision();
+    // Soul Link: Sperren des Partners gelten mit (10.1) – eigene Sperre des Duo-Hosts, nie unter g_mutex holen
+    const std::shared_ptr<nuzlocke::duo::Host> host = duoHost();
+    const nuzlocke::duo::Host::PartnerBlocks partner = host ? host->partnerBlocks() : nuzlocke::duo::Host::PartnerBlocks();
     std::shared_ptr<const nuzlocke::GameData> data;
     std::shared_ptr<const nuzlocke::SaveContents> contents;
     uint64_t build = 0, dataRev = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         build = g_liveBuild[instanceId];
-        if (g_routesRun[instanceId] == rev && g_routesBuild[instanceId] == build && g_routesBattle[instanceId] == battleRev)
+        if (g_routesRun[instanceId] == rev && g_routesBuild[instanceId] == build && g_routesBattle[instanceId] == battleRev
+            && g_routesDuo[instanceId] == partner.revision + 1)
             return g_routesJson[instanceId];
         data = shownDataLocked();
         contents = g_contents[instanceId];
@@ -427,13 +432,14 @@ std::string routesJson(int instanceId)
 
     const std::shared_ptr<const nuzlocke::RunState> run = session->run();
     const std::shared_ptr<const nuzlocke::LiveBattle> battle = session->battle();
-    std::string json = dump(nuzlocke::views::routes(*data, run.get(), contents.get(), battle.get()));
+    std::string json = dump(nuzlocke::views::routes(*data, run.get(), contents.get(), battle.get(), &partner.blocked, partner.name));
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_dataRevision != dataRev)
         return json;
     g_routesRun[instanceId] = rev;
     g_routesBuild[instanceId] = build;
     g_routesBattle[instanceId] = battleRev;
+    g_routesDuo[instanceId] = partner.revision + 1;
     g_routesJson[instanceId] = json;
     return json;
 }

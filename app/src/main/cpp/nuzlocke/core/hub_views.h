@@ -12,6 +12,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -66,13 +67,17 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 // ── Begegnungen (Phase 8, Regeln CLAUDE.md 10.1, Auswertung encounters.h) ──────────────────────────────────────
 
 // Seite „Begegnungen“: { hasRun, here (Ort des Spielers, Index in rows, -1), counts: { caught, missed, open },
-//   starter: Chip | null, rows: [Ort], blocked: [{ species, name, sprite, why }] (nach Nummer),
+//   starter: Chip | null, rows: [Ort], blocked: [{ species, name, sprite, why, partner }] (nach Nummer; partner =
+//   nur beim Soul-Link-Partner gesperrt, why „bei Kai: …“),
 //   battle: { kind: counts|done|blocked|double|exempt|shiny|noRoute, text, route } | null (nur Wildkampf) }
 // Ort = { name, state: open|caught|missed, here, result (Text: „gefangen“, „geflohen“, „besiegt“ …, "" vor der App),
 //   before (vor der App gefangen – nur aus dem Fangort), time, mon: Chip | null, skipped: [{ species, sprite, why }],
 //   later (Begegnungen danach) }
 // Chip = { key, species, form, sprite, nick, level, shiny, fate: alive|dead|gone|"" ("" = wildes Pokémon) }
-json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle);
+// partnerBlocked/partnerName: gesperrte Arten des Soul-Link-Partners (duo::Host::partnerBlocks) – gelten für beide
+// (10.1), zählen fürs Urteil über den laufenden Kampf mit, nicht rückwirkend für schon entschiedene Orte.
+json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle,
+            const std::map<int, std::string>* partnerBlocked = nullptr, const std::string& partnerName = "");
 
 // ── Duo (Phase 7) ───────────────────────────────────────────────────────────────────────────────────────────────
 

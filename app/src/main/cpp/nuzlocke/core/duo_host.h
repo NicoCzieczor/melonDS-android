@@ -61,6 +61,15 @@ public:
     bool fateAction(const std::string& act, const std::string& a, const std::string& b, Session* session);
 
     // ── Ansichten (jeder Thread) ──
+    // Gesperrte Arten des Partners (Phase 8 – im Soul Link gelten sie für beide) und sein Name; leer ohne Session oder
+    // Partner. revision = Client-Revision (Zwischenspeicher des Aufrufers).
+    struct PartnerBlocks
+    {
+        std::string name;
+        std::map<int, std::string> blocked;
+        uint64_t revision = 0;
+    };
+    PartnerBlocks partnerBlocks() const;
     // data = gezeigte Spieldaten (Original oder aus der ROM), dataRev = deren Revision (Zwischenspeicher).
     uint64_t revision() const;   // Client: steigt bei jeder sichtbaren Änderung (Status, Seiten, Partner-KP)
     nlohmann::json page(const GameData& data, uint64_t dataRev);       // views::duoPage
