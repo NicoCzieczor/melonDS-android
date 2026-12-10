@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "nuzlocke/core/encounters.h"
 #include "nuzlocke/core/pk4.h"
 #include "nuzlocke/core/soul_link.h"
 #include "nuzlocke/third_party/nlohmann/json.hpp"
@@ -64,9 +65,10 @@ struct Side
     std::array<bool, 8> badges{};
     bool champion = false;
     std::vector<Mon> mons;          // Team, Boxen, Pension (wie im Spielstand), danach nur noch aus dem Run Bekannte
-    // Gesperrte Arten dieser Seite (Phase 8, encounters.h evaluateEncounters): Art → Grund. Im Soul Link gelten sie
-    // für beide (CLAUDE.md 10.1). Fehlt bei älteren Apps → leer. Setzt duo::Host, nicht buildSide (braucht Spieldaten).
-    std::map<int, std::string> blocked;
+    // Sperren dieser Seite (Phase 8, encounters.h evaluateEncounters → groups): je Sperre Vertreter, Grund und alle
+    // gesperrten Arten. Im Soul Link gelten sie für beide (CLAUDE.md 10.1). Fehlt bei älteren Apps → leer. Setzt
+    // duo::Host, nicht buildSide (braucht Spieldaten).
+    std::vector<BlockGroup> blocked;
 };
 
 // Eigene Seite aus dem Live-Spielstand; run = Run desselben Trainers (sonst ignoriert) oder nullptr

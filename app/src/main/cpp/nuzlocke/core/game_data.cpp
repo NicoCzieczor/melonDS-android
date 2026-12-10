@@ -256,6 +256,9 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                 x.wild = get<bool>(m, "wild");
                 d->maps.push_back(std::move(x));
             }
+        if (auto pa = j.find("placeAnchors"); pa != j.end())
+            for (const json& a : *pa)
+                d->placeAnchors.push_back({get<std::string>(a, "name"), get<std::vector<int>>(a, "locs"), get<int>(a, "after", -1)});
         if (auto rs = j.find("routes"); rs != j.end())
             for (const json& r : *rs)
                 d->routes.push_back({get<std::string>(r, "name"), get<std::vector<int>>(r, "locs")});
@@ -324,6 +327,16 @@ int GameData::routeOfLoc(int loc) const
         if (std::find(routes[i].locs.begin(), routes[i].locs.end(), loc) != routes[i].locs.end())
             return int(i);
     return -1;
+}
+
+const PlaceAnchor* GameData::anchorOfLoc(int loc) const
+{
+    if (loc <= 0)
+        return nullptr;
+    for (const PlaceAnchor& a : placeAnchors)
+        if (std::find(a.locs.begin(), a.locs.end(), loc) != a.locs.end())
+            return &a;
+    return nullptr;
 }
 
 const NamePair* GameData::metLocation(int id) const

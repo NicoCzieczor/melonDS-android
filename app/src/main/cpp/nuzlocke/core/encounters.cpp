@@ -188,24 +188,32 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     struct FamState
     {
         std::string allGone;                    // ganze Familie weg (Grund)
+        int allGoneRep = 0;                     // … wegen dieser Art (verpasst / gestorben als)
         std::string stemGone;                   // verzweigt: Stamm + Zwischenstufen weg (Grund)
+        int stemGoneRep = 0;
         std::set<int> endsTaken;                // verzweigt nach stemGone: genommene Endstufen
         std::map<int, std::string> endGone;     // Evoli: einzelne Entwicklungen weg (Grund)
     };
     std::map<const Family*, FamState> st;
 
-    // Gesperrt zur Zeit t? "" = frei
-    std::function<std::string(int, long long)> blockedAt = [&](int s, long long t) -> std::string {
+    // Gesperrt zur Zeit t? "" = frei. rep (darf nullptr sein) = Vertreter der Sperre (BlockGroup)
+    std::function<std::string(int, long long, int*)> blockedRep = [&](int s, long long t, int* rep) -> std::string {
+        int dummy = 0;
+        int& r = rep ? *rep : dummy;
         const Family* f = fams.of(s);
         if (!f)
             return "";
         FamState& fs = st[f];
         if (!fs.allGone.empty())
+        {
+            r = fs.allGoneRep;
             return fs.allGone;
+        }
         if (f->eevee)
         {
             if (s != EEVEE)
             {
+                r = s;
                 if (auto it = fs.endGone.find(s); it != fs.endGone.end())
                     return it->second;
                 for (const auto& [id, m] : run.mons)
@@ -214,8 +222,9 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
                 return "";
             }
             for (int e : f->ends)
-                if (blockedAt(e, t).empty())
+                if (blockedRep(e, t, nullptr).empty())
                     return "";
+            r = EEVEE;
             return "Alle Entwicklungen benutzt";
         }
         // Verzweigt, Stamm weg: Stamm + Zwischenstufen gesperrt, von den Endstufen (Anzahl − 1) frei, wer zuerst kommt
@@ -223,18 +232,29 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         if (f->branched && !fs.stemGone.empty())
         {
             if (!f->isEnd(s))
+            {
+                r = fs.stemGoneRep;
                 return fs.stemGone;
-            if (fs.endsTaken.count(s))
-                return "Schon genommen";
-            if (fs.endsTaken.size() + 1 >= f->ends.size())
-                return "Andere Endstufe schon genommen";
+            }
+            // Genommene Endstufe und die dadurch gesperrten anderen: eine Sperre (gleicher Grund, gleicher Vertreter)
+            if (fs.endsTaken.count(s) || fs.endsTaken.size() + 1 >= f->ends.size())
+            {
+                r = fs.endsTaken.count(s) ? s : *fs.endsTaken.begin();
+                if (fs.endsTaken.size() + 1 >= f->ends.size())
+                    r = *fs.endsTaken.begin();
+                return "Endstufe genommen: " + speciesName(d, r);
+            }
             return "";
         }
         for (const auto& [id, m] : run.mons)
             if (fams.of(m.species) == f && ownedAt(m, t))
+            {
+                r = m.species;   // die Art, die das eigene Pokémon gerade hat
                 return "Dupe: " + monName(m);
+            }
         return "";
     };
+    auto blockedAt = [&](int s, long long t) { return blockedRep(s, t, nullptr); };
     // Evoli tot/verpasst → Glücksrad unter den offenen Entwicklungen (fest aus dem Schlüssel)
     auto spinWheel = [&](const Family* f, const std::string& key, const std::string& why, long long t) {
         std::vector<int> open;
@@ -263,10 +283,16 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         else if (f->branched && !f->isEnd(s))
         {
             if (fs.stemGone.empty())
+            {
                 fs.stemGone = why;
+                fs.stemGoneRep = s;
+            }
         }
         else if (fs.allGone.empty())
+        {
             fs.allGone = why;
+            fs.allGoneRep = s;
+        }
     };
 
     // Alles in Spielzeit-Reihenfolge; bei gleicher Zeit: Grundstand, Begegnung, Fang, Tod
@@ -371,9 +397,28 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     fillFromMet(false);
 
     const long long END = std::numeric_limits<long long>::max();
+    std::map<std::pair<int, std::string>, BlockGroup> byRep;
     for (int s = 1; s <= d.speciesCount(); s++)
-        if (std::string b = blockedAt(s, END); !b.empty())
-            ev.blocked[s] = std::move(b);
+    {
+        int r = 0;
+        std::string b = blockedRep(s, END, &r);
+        if (b.empty())
+            continue;
+        BlockGroup& g = byRep[{r ? r : s, b}];
+        g.rep = r ? r : s;
+        g.why = b;
+        g.covers.push_back(s);
+        ev.blocked[s] = std::move(b);
+    }
+    static const std::vector<std::string> kindOrder = {"missed", "dead", "wheel", "dupe"};
+    auto rank = [](const BlockGroup& g) {
+        return int(std::find(kindOrder.begin(), kindOrder.end(), blockKind(g.why)) - kindOrder.begin());
+    };
+    for (auto& [k, g] : byRep)
+        ev.groups.push_back(std::move(g));
+    std::stable_sort(ev.groups.begin(), ev.groups.end(), [&](const BlockGroup& a, const BlockGroup& b) {
+        return rank(a) != rank(b) ? rank(a) < rank(b) : a.rep < b.rep;
+    });
     return ev;
 }
 

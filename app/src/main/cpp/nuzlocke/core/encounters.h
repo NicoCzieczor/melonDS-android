@@ -77,11 +77,23 @@ struct RouteResult
     std::vector<Skip> skipped;   // Begegnungen davor, die nicht zählten (mit Grund)
     int later = 0;               // Begegnungen danach (egal)
 };
+// Eine Sperre zum Anzeigen (Nico 10.12.: nicht jede Art einzeln, sondern je Sperre ein Pokémon): Vertreter = die
+// Art, um die es geht – bei Dupes die Art, die das eigene Pokémon gerade hat, bei verpasst die verpasste, bei Tod die
+// Art beim Tod, beim Glücksrad die gesperrte Entwicklung. covers = alle Arten, die diese Sperre sperrt.
+struct BlockGroup
+{
+    int rep = 0;
+    std::string why;
+    std::vector<int> covers;     // aufsteigend
+};
+
 struct EncounterEval
 {
     std::vector<RouteResult> routes;          // je GameData::routes
     std::map<int, std::string> blocked;       // Art → Grund („Dupe: Bidiza“, „Verpasst auf Route 203“, „Tod: Kirlia“, „Glücksrad“)
     std::map<int, std::string> wheel;         // Evoli-Glücksrad: gesperrte Entwicklung → wodurch („Evoli tot“)
+    std::vector<BlockGroup> groups;           // dieselben Sperren zusammengefasst (sortiert: verpasst, tot, Glücksrad,
+                                              // Dupe, dann Vertreter)
 };
 EncounterEval evaluateEncounters(const GameData& d, const RunState& run);
 

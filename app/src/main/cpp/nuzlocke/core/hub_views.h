@@ -26,6 +26,7 @@ struct LiveSave;
 struct Pokemon;
 struct RunState;
 struct SaveContents;
+struct BlockGroup;
 namespace duo { struct Shared; struct LiveTeam; }
 
 namespace views {
@@ -69,10 +70,12 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 
 // Seite „Begegnungen“: { hasRun, here (Ort des Spielers, Index in rows, -1), counts: { caught, missed, open },
 //   starter: Chip | null, rows: [Ort], near: [Index in rows] (kurze Liste, Nico 10.12.: der Ort davor, der Ort, an
-//   dem man steht, und die nächsten 3 offenen – der Rest zum Ausklappen),
-//   blocked: [{ species, name, sprite, why, kind: missed|dead|wheel|dupe, partner }] (sortiert: verpasst, tot,
-//   Glücksrad, Dupe, dann Nummer; partner = nur beim Soul-Link-Partner gesperrt, why „bei Kai: …“),
-//   blockedCounts: { missed, dead, wheel, dupe },
+//   dem man steht, und die nächsten 2 – der Rest zum Ausklappen), hereMarker: { after (Index in rows, −1 = vor dem
+//   ersten), name } | null (man steht in einer Stadt ohne wilde Pokémon: Markierung hinter rows[after]),
+//   blocked: [{ species (Vertreter), name, sprite, why, kind: missed|dead|wheel|dupe, partner, covers: [Namen der
+//   übrigen gesperrten Arten] }] – je Sperre eine Kachel (Nico 10.12.), sortiert: verpasst, tot, Glücksrad, Dupe;
+//   partner = nur beim Soul-Link-Partner gesperrt, why „bei Kai: …“), blockedCounts: { missed, dead, wheel, dupe }
+//   (Anzahl Sperren), blockedSpecies (Anzahl gesperrter Arten),
 //   battle: { kind: counts|done|blocked|double|exempt|shiny|noRoute, text, route } | null (nur Wildkampf) }
 // Ort = { name, state: open|caught|missed, here, result (Text: „gefangen“, „geflohen“, „besiegt“ …, "" vor der App),
 //   before (vor der App gefangen – nur aus dem Fangort), time, mon: Chip | null, skipped: [{ species, sprite, why }],
@@ -81,7 +84,7 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 // partnerBlocked/partnerName: gesperrte Arten des Soul-Link-Partners (duo::Host::partnerBlocks) – gelten für beide
 // (10.1), zählen fürs Urteil über den laufenden Kampf mit, nicht rückwirkend für schon entschiedene Orte.
 json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle,
-            const std::map<int, std::string>* partnerBlocked = nullptr, const std::string& partnerName = "");
+            const std::vector<BlockGroup>* partnerBlocked = nullptr, const std::string& partnerName = "");
 
 // ── Duo (Phase 7) ───────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -66,7 +66,7 @@ public:
     struct PartnerBlocks
     {
         std::string name;
-        std::map<int, std::string> blocked;
+        std::vector<BlockGroup> blocked;
         uint64_t revision = 0;
     };
     PartnerBlocks partnerBlocks() const;

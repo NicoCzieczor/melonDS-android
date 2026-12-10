@@ -79,7 +79,19 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
     val rows = page.arr("rows").objects()
     val here = page.int("here")
     val near = page.arr("near")?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } ?: emptyList()
-    val shown = remember(rows, near, showAll) { if (showAll) rows else near.mapNotNull { rows.getOrNull(it) } }
+    val marker = page.obj("hereMarker")   // man steht in einer Stadt ohne wilde Pokémon
+    // Einträge: Orte (kurz: near, sonst alle) und die Markierung „du bist hier“ (JsonObject mit "marker")
+    val shown = remember(rows, near, showAll, marker) {
+        val idx = if (showAll) rows.indices.toList() else near
+        val after = marker?.int("after") ?: -2
+        buildList {
+            if (marker != null && after < 0) add(markerEntry(marker))
+            for (i in idx) {
+                rows.getOrNull(i)?.let { add(it) }
+                if (marker != null && after == i) add(markerEntry(marker))
+            }
+        }
+    }
     val c = HubColors
 
     LazyColumn(
@@ -105,9 +117,10 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
                     Stat(counts.int("missed"), "verpasst", MissedRed)
                     Stat(counts.int("open"), "offen", c.muted)
                 }
-                if (here >= 0 && here < rows.size)
+                if ((here >= 0 && here < rows.size) || marker != null)
                     Text(
-                        text = "Du bist hier: " + rows[here].str("name") + " – " + stateText(rows[here]),
+                        text = if (here >= 0 && here < rows.size) "Du bist hier: " + rows[here].str("name") + " – " + stateText(rows[here])
+                               else "Du bist hier: " + marker.str("name"),
                         fontSize = 13.sp,
                         color = c.text,
                         textAlign = TextAlign.Center,
@@ -130,7 +143,11 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
         if (starter != null && showAll) {
             item { StarterRow(starter) }
         }
-        items(shown, key = { it.str("name") }) { row ->
+        items(shown, key = { (if (it.bool("marker")) "§" else "") + it.str("name") }) { row ->
+            if (row.bool("marker")) {
+                HereMarker(row.str("name"))
+                return@items
+            }
             val name = row.str("name")
             RouteRow(
                 row = row,
@@ -161,7 +178,7 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
         if (blocked.isNotEmpty()) {
             item {
                 Text(
-                    text = (if (showBlocked) "▾ " else "▸ ") + "Gesperrte Arten (" + blocked.size + ")",
+                    text = (if (showBlocked) "▾ " else "▸ ") + "Gesperrte Arten",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = c.accent,
@@ -176,6 +193,33 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
                 item { BlockedGrid(blocked, page.obj("blockedCounts"), blockedPick) { blockedPick = if (blockedPick == it) -1 else it } }
             }
         }
+    }
+}
+
+private fun markerEntry(marker: JsonObject): JsonObject = JsonObject(
+    mapOf(
+        "marker" to kotlinx.serialization.json.JsonPrimitive(true),
+        "name" to kotlinx.serialization.json.JsonPrimitive(marker.str("name")),
+    )
+)
+
+/** „Du bist hier“ zwischen zwei Orten, wenn man in einer Stadt ohne wilde Pokémon steht */
+@Composable
+private fun HereMarker(name: String) {
+    val c = HubColors
+    Box(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 2.dp, max = 2.dp).background(c.accent))
+        Text(
+            text = "● Du bist hier: $name",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = c.accent,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.bg)
+                .border(1.dp, c.accent, RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        )
     }
 }
 
@@ -359,7 +403,10 @@ private fun BlockedGrid(blocked: List<JsonObject>, counts: JsonObject?, picked: 
         }
         val pick = blocked.firstOrNull { it.int("species") == picked }
         Text(
-            text = if (pick != null) pick.str("name") + ": " + pick.str("why") else "Antippen zeigt, warum eine Art gesperrt ist.",
+            text = if (pick != null) {
+                val covers = pick.arr("covers")?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: emptyList()
+                pick.str("name") + ": " + pick.str("why") + (if (covers.isNotEmpty()) " · sperrt auch " + covers.joinToString(", ") else "")
+            } else "Je Sperre ein Pokémon – antippen zeigt Grund und was sie mitsperrt.",
             fontSize = 12.sp,
             color = if (pick != null) c.text else c.muted,
             modifier = Modifier.padding(horizontal = 4.dp),

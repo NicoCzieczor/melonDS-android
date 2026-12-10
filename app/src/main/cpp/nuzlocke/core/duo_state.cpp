@@ -298,9 +298,9 @@ json sideToJson(const Side& s)
                 {"badges", badges}, {"champion", s.champion}, {"mons", std::move(mons)}};
     if (!s.blocked.empty())
     {
-        json blocked = json::object();
-        for (const auto& [species, why] : s.blocked)
-            blocked[std::to_string(species)] = why;
+        json blocked = json::array();
+        for (const BlockGroup& g : s.blocked)
+            blocked.push_back({{"rep", g.rep}, {"why", g.why}, {"covers", g.covers}});
         out["blocked"] = std::move(blocked);
     }
     return out;
@@ -335,16 +335,24 @@ std::optional<Side> sideFromJson(const json& j)
                 s.mons.push_back(std::move(*m));
         }
     }
-    // Gesperrte Arten: Nummer 1–493, Grund kurz und ohne Steuerzeichen (sonst leer)
+    // Sperren: Vertreter und gesperrte Arten 1–493 (höchstens 20 je Sperre, 400 Sperren), Grund kurz und ohne
+    // Steuerzeichen (sonst leer); Unsinn fällt weg
     const auto blocked = j.find("blocked");
-    if (blocked != j.end() && blocked->is_object())
-        for (auto it = blocked->begin(); it != blocked->end() && s.blocked.size() < 600; ++it)
+    if (blocked != j.end() && blocked->is_array())
+        for (const json& g : *blocked)
         {
-            int species = 0;
-            try { species = std::stoi(it.key()); } catch (...) { continue; }
-            if (species < 1 || species > 493 || std::to_string(species) != it.key())
-                continue;
-            s.blocked[species] = text(*blocked, it.key().c_str(), 80);
+            if (s.blocked.size() >= 400 || !g.is_object())
+                break;
+            BlockGroup bg;
+            bg.rep = num(g, "rep", 0, 493, 0);
+            bg.why = text(g, "why", 80);
+            const auto covers = g.find("covers");
+            if (covers != g.end() && covers->is_array())
+                for (const json& c : *covers)
+                    if (c.is_number_integer() && c.get<int>() >= 1 && c.get<int>() <= 493 && bg.covers.size() < 20)
+                        bg.covers.push_back(c.get<int>());
+            if (bg.rep >= 1 && !bg.covers.empty())
+                s.blocked.push_back(std::move(bg));
         }
     return s;
 }

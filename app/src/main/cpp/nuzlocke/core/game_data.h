@@ -187,6 +187,14 @@ struct RouteInfo
     std::vector<int> locs;    // Fangort-Nummern (metLocation, MapInfo::loc)
 };
 
+// Ort ohne wilde Pokémon (Stadt …): liegt in der Spielreihenfolge hinter routes[after] (−1 = vor dem ersten)
+struct PlaceAnchor
+{
+    std::string name;
+    std::vector<int> locs;
+    int after = -1;
+};
+
 class GameData
 {
 public:
@@ -221,6 +229,8 @@ public:
     std::vector<MapInfo> maps;
     // Orte für die Erstbegegnung in Spielreihenfolge
     std::vector<RouteInfo> routes;
+    // Orte ohne wilde Pokémon mit ihrer Lage zwischen den routes
+    std::vector<PlaceAnchor> placeAnchors;
 
     int speciesCount() const { return species.empty() ? 0 : int(species.size()) - 1; }
     int moveCount() const { return moves.empty() ? 0 : int(moves.size()) - 1; }
@@ -237,6 +247,8 @@ public:
     const NamePair* mapLocation(int id) const { const MapInfo* m = map(id); return m ? metLocation(m->loc) : nullptr; }
     // Ort (Index in routes) zu einer Fangort-Nummer; -1 = keiner
     int routeOfLoc(int loc) const;
+    // Stadt o. ä. zu einer Fangort-Nummer; nullptr = keine
+    const PlaceAnchor* anchorOfLoc(int loc) const;
 };
 
 // Fortschritt in den Story-Kämpfen. Mit Spielstand: SaveContents::fightsDone (je Kampf über seinen Marker).

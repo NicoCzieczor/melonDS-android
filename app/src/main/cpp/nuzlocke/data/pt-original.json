@@ -2383,6 +2383,15 @@
     {"name":"Sinjoh-Ruinen","locs":[231]},
     {"name":"Trophäengarten","locs":[68]}
   ],
+  "placeAnchors": [
+    {"name":"Sandgemme","locs":[2],"after":2},
+    {"name":"Jubelstadt","locs":[6],"after":3},
+    {"name":"Erzelingen","locs":[8],"after":5},
+    {"name":"Herzhofen","locs":[10],"after":17},
+    {"name":"Trostu","locs":[4],"after":18},
+    {"name":"Schleiede","locs":[12],"after":20},
+    {"name":"Blizzach","locs":[14],"after":33}
+  ],
   "levelCaps": [
     {"cap":14,"de":"Veit","en":"Roark","type":"rock","final":false},
     {"cap":22,"de":"Silvana","en":"Gardenia","type":"grass","final":false},

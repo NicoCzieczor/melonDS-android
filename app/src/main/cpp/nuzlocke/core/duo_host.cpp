@@ -61,7 +61,7 @@ void Host::tick(long long nowMs, Session* session, const GameData* data, const s
             side = buildSide(contents, run.get());
             // Gesperrte Arten (Phase 8) – gelten im Soul Link für beide (CLAUDE.md 10.1)
             if (run && run->tid == side->tid && run->sid == side->sid)
-                side->blocked = evaluateEncounters(*data, *run).blocked;
+                side->blocked = evaluateEncounters(*data, *run).groups;
             for (bool b : l.save->partyFromBattle)
                 battle = battle || b;
         }

@@ -624,20 +624,31 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
 // ── Begegnungen ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 json routes(const GameData& d, const RunState* run, const SaveContents* live, const LiveBattle* battle,
-            const std::map<int, std::string>* partnerBlocked, const std::string& partnerName)
+            const std::vector<BlockGroup>* partnerBlocked, const std::string& partnerName)
 {
     static const RunState empty;
     const RunState& r = run ? *run : empty;
     EncounterEval ev = evaluateEncounters(d, r);
-    // Soul Link: Sperren des Partners gelten mit (eigener Grund hat Vorrang)
-    std::set<int> fromPartner;
+    // Soul Link: Sperren des Partners gelten mit (eigener Grund hat Vorrang) – als eigene Kachel, wenn sie etwas sperren,
+    // das hier noch frei ist
+    std::vector<std::pair<BlockGroup, bool>> shownGroups;   // (Sperre, vom Partner)
+    for (const BlockGroup& g : ev.groups)
+        shownGroups.emplace_back(g, false);
     if (partnerBlocked)
-        for (const auto& [s, why] : *partnerBlocked)
-            if (s >= 1 && s <= d.speciesCount() && !ev.blocked.count(s))
-            {
-                ev.blocked[s] = "bei " + (partnerName.empty() ? std::string("Partner") : partnerName) + ": " + why;
-                fromPartner.insert(s);
-            }
+        for (const BlockGroup& g : *partnerBlocked)
+        {
+            BlockGroup added;
+            added.rep = g.rep;
+            added.why = "bei " + (partnerName.empty() ? std::string("Partner") : partnerName) + ": " + g.why;
+            for (int s : g.covers)
+                if (s >= 1 && s <= d.speciesCount() && !ev.blocked.count(s))
+                {
+                    ev.blocked[s] = added.why;
+                    added.covers.push_back(s);
+                }
+            if (!added.covers.empty())
+                shownGroups.emplace_back(std::move(added), true);
+        }
     const MapInfo* at = live ? d.map(live->map) : nullptr;
     const int here = at ? d.routeOfLoc(at->loc) : -1;
 
@@ -701,52 +712,57 @@ json routes(const GameData& d, const RunState* run, const SaveContents* live, co
         if (m.origin == MonOrigin::Starter)
             starter = monChip(m);
 
-    // Gesperrte Arten nach Grund (Nico 10.12.: farblich unterscheiden), wichtigste zuerst
+    // Gesperrt: je Sperre eine Kachel mit dem Vertreter (Nico 10.12.), nach Grund sortiert und gefärbt
     static const std::vector<std::string> kindOrder = {"missed", "dead", "wheel", "dupe"};
-    std::vector<std::pair<int, int>> order;   // (Rang der Art, Nummer)
+    auto rankOf = [&](const BlockGroup& g) {
+        return int(std::find(kindOrder.begin(), kindOrder.end(), blockKind(g.why)) - kindOrder.begin());
+    };
+    std::stable_sort(shownGroups.begin(), shownGroups.end(), [&](const auto& a, const auto& b) {
+        return rankOf(a.first) != rankOf(b.first) ? rankOf(a.first) < rankOf(b.first) : a.first.rep < b.first.rep;
+    });
     json blockedCounts = {{"missed", 0}, {"dead", 0}, {"wheel", 0}, {"dupe", 0}};
-    for (const auto& [s, why] : ev.blocked)
-    {
-        const std::string kind = blockKind(why);
-        blockedCounts[kind] = blockedCounts[kind].get<int>() + 1;
-        order.emplace_back(int(std::find(kindOrder.begin(), kindOrder.end(), kind) - kindOrder.begin()), s);
-    }
-    std::sort(order.begin(), order.end());
     json blocked = json::array();
-    for (const auto& [rank, s] : order)
+    for (const auto& [g, partner] : shownGroups)
     {
-        const std::string& why = ev.blocked.at(s);
-        blocked.push_back({{"species", s}, {"name", speciesName(d, s)}, {"sprite", std::to_string(s)}, {"why", why},
-                           {"kind", kindOrder[size_t(rank)]}, {"partner", fromPartner.count(s) > 0}});
+        const std::string kind = blockKind(g.why);
+        blockedCounts[kind] = blockedCounts[kind].get<int>() + 1;
+        json covers = json::array();
+        for (int s : g.covers)
+            if (s != g.rep)
+                covers.push_back(speciesName(d, s));
+        blocked.push_back({{"species", g.rep}, {"name", speciesName(d, g.rep)}, {"sprite", std::to_string(g.rep)},
+                           {"why", g.why}, {"kind", kind}, {"partner", partner}, {"covers", std::move(covers)}});
     }
 
-    // Kurze Liste: der erledigte Ort davor, der Ort, an dem man steht, und die nächsten 3 offenen (ab hier bzw. ab
-    // dem ersten offenen Ort)
+    // Kurze Liste (Nico 10.12.): der Ort davor, der Ort, an dem man steht (mittig), und die nächsten 2 – in
+    // Spielreihenfolge, egal ob erledigt. In einer Stadt ohne wilde Pokémon: der Ort davor, eine Markierung „du bist
+    // hier“ (hereMarker), die nächsten 2. Ohne Spiel: um den ersten offenen Ort herum.
     json near = json::array();
+    json hereMarker = nullptr;
     {
         const int n = int(ev.routes.size());
-        auto isOpen = [&](int i) { return ev.routes[size_t(i)].state == RouteResult::Open; };
-        int start = here >= 0 ? here : 0;
-        while (start < n && !isOpen(start))
-            start++;
-        std::set<int> pick;
-        if (here >= 0)
-            pick.insert(here);
-        // Der Ort davor: steht man auf einem erledigten Ort, ist er es selbst – sonst der letzte erledigte davor
-        if (here < 0 || isOpen(here))
-            for (int i = std::min(start, n) - 1; i >= 0; i--)
-                if (!isOpen(i))
-                {
-                    pick.insert(i);
-                    break;
-                }
-        for (int i = start, taken = 0; i < n && taken < 3; i++)
-            if (isOpen(i))
-            {
-                pick.insert(i);
-                taken++;
-            }
-        for (int i : pick)
+        int center = here;
+        int from = 0, to = 0;   // [from, to)
+        const PlaceAnchor* anchor = at && here < 0 ? d.anchorOfLoc(at->loc) : nullptr;
+        if (center < 0 && anchor)
+        {
+            from = anchor->after;
+            to = anchor->after + 3;
+            const NamePair* place = d.mapLocation(live->map);
+            hereMarker = {{"after", anchor->after}, {"name", place ? place->de : anchor->name}};
+        }
+        else
+        {
+            if (center < 0)
+                for (int i = 0; i < n && center < 0; i++)
+                    if (ev.routes[size_t(i)].state == RouteResult::Open)
+                        center = i;
+            if (center < 0)
+                center = 0;
+            from = center - 1;
+            to = center + 3;
+        }
+        for (int i = std::max(from, 0); i < std::min(to, n); i++)
             near.push_back(i);
     }
 
@@ -760,8 +776,8 @@ json routes(const GameData& d, const RunState* run, const SaveContents* live, co
     }
 
     return {{"hasRun", run != nullptr}, {"here", here}, {"counts", {{"caught", caught}, {"missed", missed}, {"open", open}}},
-            {"starter", starter}, {"rows", std::move(rows)}, {"near", std::move(near)}, {"blocked", std::move(blocked)},
-            {"blockedCounts", std::move(blockedCounts)}, {"battle", verdict}};
+            {"starter", starter}, {"rows", std::move(rows)}, {"near", std::move(near)}, {"hereMarker", hereMarker}, {"blocked", std::move(blocked)},
+            {"blockedCounts", std::move(blockedCounts)}, {"blockedSpecies", ev.blocked.size()}, {"battle", verdict}};
 }
 
 // ── Duo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
