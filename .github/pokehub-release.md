@@ -1,15 +1,16 @@
-**Neu in 0.7.0 – Soul Link Duo**
+**Neu in 0.8.0 – Begegnungen**
 
-- **Duo:** PokéHub → „Duo“ → „Session erstellen“ zeigt einen Code aus 6 Zeichen. Der andere tippt ihn bei sich ein und tritt bei. Ab dann seht ihr beide Teams live, im Kampf auch die KP.
-- **Paare automatisch:** Pokémon vom gleichen Fangort werden zu Soul-Link-Paaren. Unter „Offen“ steht, was noch zu klären ist (z. B. Pokémon ohne Partner im Team). Paare lassen sich antippen und ändern: Partner wählen, trennen, „✓ Passt“.
-- **Tod = Tod:** Stirbt ein Pokémon, ist sein Partner beim anderen automatisch auch tot (Friedhof). Ein Tod lässt sich für beide zurücknehmen, falls er nicht zählen soll.
-- **Shinys** darf man frei mit jedem Pokémon verknüpfen – danach ist der Link fest.
-- Team-Pokémon ohne Partner oder mit Partner in der Box bekommen auf der Kachel einen orangen Rand.
+- **Begegnungen:** PokéHub → „Begegnungen“ zeigt den Ort, an dem du gerade bist, den davor und die nächsten zwei – mit Erstbegegnung, Fang oder „verpasst“. „Alle Orte anzeigen“ klappt die ganze Liste auf.
+- **Wildkämpfe automatisch:** Die App erkennt die erste Begegnung je Route. Oben über dem Spiel steht kurz, ob sie zählt oder ob die Art gesperrt ist (Doppelkämpfe, Statics und Honigbäume zählen nicht).
+- **Gesperrte Arten:** je Sperre ein Pokémon, nach Grund gefärbt – verpasst, tot, Glücksrad (Evoli), Dupe. Antippen zeigt den Grund und was mitgesperrt ist. Im Duo zählen die Sperren des Partners mit.
+- **Ort:** Die Team-Seite zeigt, wo du bist, und Tode werden mit Ort gespeichert.
+- Der Verlauf zeigt verpasste Erstbegegnungen.
 
 **Was drin ist**
 
-- Pokéball-Knopf in der Tastenleiste: öffnet PokéHub mit Team, Boxen, Run, Verlauf, Duo, Pokédex, Typen, Fangrate und Schaden. Das Spiel läuft dabei weiter.
+- Pokéball-Knopf in der Tastenleiste: öffnet PokéHub mit Team, Boxen, Run, Verlauf, Begegnungen, Duo, Pokédex, Typen, Fangrate und Schaden. Das Spiel läuft dabei weiter.
 - Team, Fänge und Tode werden beim Spielen automatisch erkannt. Pokémon, die schon vorher gestorben sind: antippen → ganz unten „Als tot markieren“.
+- **Duo:** „Session erstellen“ zeigt einen Code, der andere tritt damit bei. Beide Teams live, Soul-Link-Paare automatisch, Tod = Tod für beide.
 - Pokédex und Fundorte zeigen die Daten aus deinem Spiel (Random-ROM) oder die Originaldaten.
 - Die App sagt beim Start selbst Bescheid, wenn es eine neue Version gibt.
 
