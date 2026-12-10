@@ -56,7 +56,8 @@ private:
 // Auswertung eines Runs: je Ort die Erstbegegnung und welche Arten gerade gesperrt sind.
 // Ablauf in Spielzeit-Reihenfolge (Grundstand, Begegnungen, Fänge, Tode):
 //  - Es zählt nur die erste Begegnung je Ort. Nicht mit: Doppelkämpfe, Statics/Honigbaum/Wanderer (beim Erhalten
-//    frei), Shinys (immer frei), gesperrte Familie (Reroll: die nächste zählt).
+//    frei), gesperrte Familie (Reroll: die nächste zählt). Ein Shiny als erste Begegnung zählt (auch aus gesperrter
+//    Familie, Nico 10.12.: „Pech und Glück zugleich“); später gefangene Shinys sind beim Erhalten frei.
 //  - Gefangen (Ergebnis „gefangen“ oder das Pokémon taucht im Run auf) sperrt die Familie (Dupe), verpasst sperrt sie
 //    für immer, Tod sperrt sie für immer – auch bei Geschenken/Statics.
 //  - Verzweigte Familien: lebt ein eigenes Mitglied → alles Dupe. Stamm/Zwischenstufe tot oder bei der Erstbegegnung

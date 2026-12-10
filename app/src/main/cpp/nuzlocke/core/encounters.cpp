@@ -163,6 +163,8 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     for (const RunEncounter& e : run.encounters)
         for (const RunEncounter::Foe& f : e.foes)
             seen.emplace(f.id, std::make_pair(&e, &f));
+    // Gefangen als zählende Erstbegegnung (auch ein Shiny) – füllt die Schleife unten in Zeitreihenfolge
+    std::set<std::string> counted;
     auto exempt = [&](const RunMon& m) {
         if (m.origin == MonOrigin::Gift || m.origin == MonOrigin::Egg)
             return true;
@@ -170,7 +172,9 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         if (it == seen.end())
             return false;
         const std::string& k = it->second.first->kind;
-        return k == "static" || k == "honey" || k == "roamer" || it->second.second->shiny;
+        // Shiny außerhalb der Erstbegegnung („darf man immer fangen“) sperrt beim Erhalten nichts; als Erstbegegnung
+        // gefangen ist es ein normaler Fang (Nico, 10.12.2026: „Pech und Glück zugleich“)
+        return k == "static" || k == "honey" || k == "roamer" || (it->second.second->shiny && !counted.count(m.id));
     };
     const long long BEFORE = -1;   // Grundstand
     auto gotAt = [&](const RunMon& m) { return m.origin == MonOrigin::Baseline ? BEFORE : m.firstSeenPlayTime; };
@@ -340,8 +344,10 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         else if (e.kind == "static") why = "Static";
         else if (e.kind == "honey") why = "Honigbaum";
         else if (e.kind == "roamer") why = "Wanderndes Pokémon";
-        else if (std::any_of(e.foes.begin(), e.foes.end(), [](const RunEncounter::Foe& f) { return f.shiny; })) why = "Shiny";
-        else if (const std::string b = blockedAt(e.foes[0].species, sp.t); !b.empty()) why = "Gesperrt – " + b;
+        // Shiny als erste Begegnung zählt (auch aus gesperrter Familie – Shinys darf man immer fangen)
+        else if (!e.foes[0].shiny)
+            if (const std::string b = blockedAt(e.foes[0].species, sp.t); !b.empty())
+                why = "Gesperrt – " + b;
         if (!why.empty())
         {
             rr.skipped.push_back({sp.enc, why});
@@ -353,6 +359,7 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         {
             rr.state = RouteResult::Caught;
             rr.monId = foe.id;
+            counted.insert(foe.id);
         }
         else
         {
@@ -391,6 +398,13 @@ BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const Live
         return v;
     }
     const RouteResult& rr = ev.routes[size_t(v.route)];
+    const bool shiny = std::any_of(foes.begin(), foes.end(), [](const Pokemon& p) { return p.shiny; });
+    if (rr.state != RouteResult::Open && shiny)
+    {
+        v.kind = BattleVerdict::Shiny;
+        v.text = "Shiny – darfst du trotzdem fangen";
+        return v;
+    }
     if (rr.state != RouteResult::Open)
     {
         v.kind = BattleVerdict::RouteDone;
@@ -399,10 +413,10 @@ BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const Live
     }
     if (kind == "double") { v.kind = BattleVerdict::Double; v.text = "Doppelkampf – zählt nicht"; return v; }
     if (kind != "wild" && kind != "safari") { v.kind = BattleVerdict::Exempt; v.text = "Static – frei"; return v; }
-    if (std::any_of(foes.begin(), foes.end(), [](const Pokemon& p) { return p.shiny; }))
+    if (shiny)
     {
-        v.kind = BattleVerdict::Shiny;
-        v.text = "Shiny – immer frei";
+        v.kind = BattleVerdict::Counts;
+        v.text = "Erstbegegnung " + where + " – zählt (Shiny ✦)";
         return v;
     }
     if (!foes.empty())
