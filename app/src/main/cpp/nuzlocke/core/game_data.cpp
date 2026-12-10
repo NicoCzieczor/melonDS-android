@@ -243,6 +243,19 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                     x.done = {StoryMarker::Badge, x.badge, 1};   // ältere Datendatei ohne „done“
                 d->fights.push_back(std::move(x));
             }
+        if (auto ms = j.find("maps"); ms != j.end())
+            for (const json& m : *ms)
+            {
+                const std::string type = get<std::string>(m, "type");
+                MapInfo x;
+                x.key = get<std::string>(m, "key");
+                x.loc = get<int>(m, "loc", 0);
+                x.type = type == "outdoors" ? MapInfo::Outdoors : type == "town" ? MapInfo::Town
+                       : type == "indoors" ? MapInfo::Indoors : type == "cave" ? MapInfo::Cave
+                       : type == "underground" ? MapInfo::Underground : MapInfo::None;
+                x.wild = get<bool>(m, "wild");
+                d->maps.push_back(std::move(x));
+            }
         if (auto m = j.find("metLocations"); m != j.end())
         {
             for (auto it = m->begin(); it != m->end(); ++it)

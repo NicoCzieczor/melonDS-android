@@ -75,6 +75,21 @@ PlayTime readPlayTime(const uint8_t* general)
     return {int(u16(t, 0)), t[2], t[3]};
 }
 
+PlayerLocation readPlayerLocation(const uint8_t* g)
+{
+    const uint8_t* l = g + pt::PLAYER_LOCATION;
+    const auto i32 = [&](size_t o) { return int32_t(u32(l, o)); };
+    PlayerLocation out;
+    const int32_t map = i32(0);
+    if (map >= 0 && map < pt::MAP_COUNT_MAX)
+    {
+        out.map = map;
+        out.x = i32(8);
+        out.z = i32(12);
+    }
+    return out;
+}
+
 TrainerInfo readTrainer(const GameData& data, const uint8_t* g)
 {
     const uint8_t* t = g + pt::TRAINER;
@@ -154,12 +169,23 @@ std::vector<size_t> storyMarkerBytes(const GameData& data)
     return out;
 }
 
+std::vector<size_t> watchedGeneralBytes(const GameData& data)
+{
+    std::vector<size_t> out = storyMarkerBytes(data);
+    for (size_t i = 0; i < 4; i++)
+        out.push_back(pt::PLAYER_LOCATION + i);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 SaveContents readSaveBlocks(const GameData& data, const uint8_t* g, const uint8_t* s)
 {
     SaveContents out;
     out.trainer = readTrainer(data, g);
     const int count = std::min<int>(g[pt::PARTY_COUNT], 6);
     out.fightsDone = readFightsDone(data, g, out.trainer, count);
+    out.map = readPlayerLocation(g).map;
 
     Pk4Status st;
     for (int p = 0; p < count; p++)

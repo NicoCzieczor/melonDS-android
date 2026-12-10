@@ -170,6 +170,15 @@ struct Fight
     StoryMarker done;             // woran „gewonnen“ erkannt wird
 };
 
+// Karte (Map-Header) im Spiel; die aktuelle steht im Spielstand (save_block readPlayerLocation, CLAUDE.md 8.3)
+struct MapInfo
+{
+    std::string key;          // pret-Name klein: „route_201“, „jubilife_city_mart“
+    int loc = 0;              // Ortsname = Nummer im Fangort-Feld (metLocation), das Spiel schreibt beim Fangen genau diesen
+    enum Type { None, Outdoors, Town, Indoors, Cave, Underground } type = None;
+    bool wild = false;        // Karte hat wilde Pokémon (Originaldaten)
+};
+
 class GameData
 {
 public:
@@ -200,6 +209,8 @@ public:
     std::vector<LevelCap> levelCaps;
     // Story-Kämpfe in Spielreihenfolge (Run-Seite)
     std::vector<Fight> fights;
+    // Karten, Index = Map-Header-Nummer (pret generated/map_headers.txt)
+    std::vector<MapInfo> maps;
 
     int speciesCount() const { return species.empty() ? 0 : int(species.size()) - 1; }
     int moveCount() const { return moves.empty() ? 0 : int(moves.size()) - 1; }
@@ -210,6 +221,10 @@ public:
     const BattleData* battleData(int species, int formIndex) const;
     // Name eines Fang-/Ei-Orts (wie Hub HubSave.locName); nullptr = unbekannt oder 0
     const NamePair* metLocation(int id) const;
+    // Karte zur Nummer; nullptr = unbekannt (−1, außerhalb)
+    const MapInfo* map(int id) const { return id >= 0 && id < int(maps.size()) ? &maps[size_t(id)] : nullptr; }
+    // Ortsname einer Karte (wie beim Fangort); nullptr = unbekannt
+    const NamePair* mapLocation(int id) const { const MapInfo* m = map(id); return m ? metLocation(m->loc) : nullptr; }
 };
 
 // Fortschritt in den Story-Kämpfen. Mit Spielstand: SaveContents::fightsDone (je Kampf über seinen Marker).

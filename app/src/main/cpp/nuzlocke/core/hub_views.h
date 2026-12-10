@@ -37,8 +37,8 @@ using json = nlohmann::json;
 // maxPp }], exp, expThis, expNext, metLocation, eggLocation, metLevel, metDate, ball, ballKey, ot, tid, friendship }
 json mon(const GameData& d, const Pokemon& m, bool fromBattle);
 
-// { state, inBattle, trainer: { name, tid, badges, playTime }, party, daycare (+ levelNow), boxed, currentBox,
-//   boxNames }. state kommt von der Oberfläche: "none" | "other" | "search" | "live" | "lost".
+// { state, inBattle, trainer: { name, tid, badges, playTime }, location (Ortsname der aktuellen Karte, "" = unbekannt),
+//   party, daycare (+ levelNow), boxed, currentBox, boxNames }. state kommt von der Oberfläche: "none" | "other" | "search" | "live" | "lost".
 // contents = entschlüsselter Stand (nullptr → nur state); save liefert, welche Team-Plätze aus dem Kampf stammen.
 json live(const GameData& d, const std::string& state, const LiveSave* save, const SaveContents* contents);
 
@@ -54,10 +54,11 @@ std::vector<bool> fightsDoneNow(const GameData& d, const SaveContents* live, con
 
 // Protokoll für „Verlauf“ (älteste zuerst): [{ type, name, sub, species, time, chapter, badge }]
 json runLog(const GameData& d, const RunState* run);
-// Für die Team-Seite: { dead: { Schlüssel: { level, time, soulLink } }, cap: { level, name, final, over: [{ nick, level }] } }
+// Für die Team-Seite: { dead: { Schlüssel: { level, time, soulLink, place (Sterbeort, "" = unbekannt) } }, cap: { level, name, final, over: [{ nick, level }] } }
 json runSummary(const GameData& d, const RunState* run, const SaveContents* live);
 // Run-Seite: { hasRun, next, doneCount, capLevel, fights: [{ cls, kind, name, place, ace, cap, badge, done }],
-//   badges: [{ bit, earned }], caught, dead, gone, graves: [{ species, name, level, place, time }],
+//   badges: [{ bit, earned }], caught, dead, gone, graves: [{ species, name, level, place (Begegnung), time,
+//   diedAt (Sterbeort, "" = unbekannt) }],
 //   goneList: [{ species, name, level }] }
 json runPage(const GameData& d, const RunState* run, const SaveContents* live);
 

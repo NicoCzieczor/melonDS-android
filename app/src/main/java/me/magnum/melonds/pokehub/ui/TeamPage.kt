@@ -162,8 +162,12 @@ fun TeamPage(entry: HubEntry, controller: PokeHubController) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val trainer = live.obj("trainer")
-                    if (trainer != null)
-                        Text(text = trainer.str("name") + " · " + trainer.int("badges") + " Orden", fontSize = 13.sp, color = HubColors.muted)
+                    if (trainer != null) {
+                        // Ort: aktuelle Karte aus dem Spielstand (leer, solange unbekannt)
+                        val place = live.str("location")
+                        Text(text = trainer.str("name") + " · " + trainer.int("badges") + " Orden" + (if (place.isNotEmpty()) " · $place" else ""),
+                            fontSize = 13.sp, color = HubColors.muted)
+                    }
                     LiveChip(lost = state == "lost", inBattle = live.bool("inBattle"))
                 }
                 if (state == "lost") {
@@ -714,7 +718,9 @@ private fun ColumnScope.DetailSheet(
                     Text(
                         text = buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (death.bool("soulLink")) "☠ Tot · Soul Link" else "☠ Tot") }
-                            append(" – gestorben mit Lv " + death.int("level") + " (Spielzeit " + death.str("time") + ")")
+                            append(" – gestorben mit Lv " + death.int("level"))
+                            if (death.str("place").isNotEmpty()) append(" auf " + death.str("place"))
+                            append(" (Spielzeit " + death.str("time") + ")")
                         },
                         fontSize = 13.sp,
                         color = c.text,

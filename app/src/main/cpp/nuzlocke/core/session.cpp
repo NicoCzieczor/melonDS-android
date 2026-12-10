@@ -68,7 +68,7 @@ void Session::workerLoop()
                 return;
         }
 
-        // Story-Marker mitbeobachten (Sieg sofort sehen, nicht erst bei der nächsten anderen Änderung)
+        // Story-Marker und Karte mitbeobachten (Sieg/Ortswechsel sofort sehen, nicht erst bei der nächsten anderen Änderung)
         {
             std::shared_ptr<const GameData> data;
             {
@@ -78,7 +78,7 @@ void Session::workerLoop()
             if (data != watchedData)
             {
                 watchedData = data;
-                locator.watchGeneralBytes(data ? storyMarkerBytes(*data) : std::vector<size_t>{});
+                locator.watchGeneralBytes(data ? watchedGeneralBytes(*data) : std::vector<size_t>{});
             }
         }
         const bool fresh = locator.update(ramCopy.data(), ramCopy.size(), ramFrame);

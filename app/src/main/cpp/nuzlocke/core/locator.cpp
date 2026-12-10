@@ -237,7 +237,7 @@ std::string describeChanges(const SaveRegions& a, const SaveRegions& b)
     for (int i = 0; i < pt::BOX_COUNT; i++)
         if (a.boxes[i] != b.boxes[i]) add("Box " + std::to_string(i + 1));
     if (a.storageRest != b.storageRest) add("Boxnamen/aktuelle Box");
-    if (a.watched != b.watched) add("Story-Marker");
+    if (a.watched != b.watched) add("Story-Marker/Ort");
     return out.empty() ? "nichts" : out;
 }
 

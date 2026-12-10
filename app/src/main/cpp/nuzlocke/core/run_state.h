@@ -45,6 +45,7 @@ struct RunMon
     int64_t deathMs = 0;
     long long deathPlayTime = 0;
     int deathLevel = 0, deathSpecies = 0;
+    int deathMap = -1;                  // Karte beim Tod (GameData::maps), -1 = unbekannt (von Hand, Soul Link, alte Runs)
     long long missingSince = -1;        // Spielzeit, seit der es fehlt (-1 = da); erst nach GONE_AFTER gilt es als weg
     std::string linkPartner;            // tot durch Soul Link: Schlüssel des Partners, der gestorben ist ("" = eigener Tod)
     std::string linkSpared;             // Soul-Link-Tod von Hand zurückgenommen: wegen dieses Partners nicht noch einmal
@@ -66,6 +67,8 @@ struct RunLogEntry
     int met = 0, metLevel = 0, ball = 0;   // Fang/Geschenk/Ei: Ort, Level, Ball; hatch: Ort
     int bit = -1;                       // badge: Orden-Nr. im Spiel (0 Kohle … 7 Leucht, pret badges.txt)
     int badges = 0;                     // Anzahl Orden zu dem Zeitpunkt
+    int map = -1;                       // Karte, auf der der Spieler stand (GameData::maps), -1 = unbekannt;
+                                        // gesetzt bei Ereignissen aus dem Spiel (nicht von Hand / Soul Link)
 };
 
 struct RunState

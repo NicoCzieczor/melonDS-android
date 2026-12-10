@@ -164,6 +164,13 @@ std::string placeName(const GameData& d, int id)
     return n ? n->de : std::string();
 }
 
+// Ortsname einer Karte (GameData::maps), "" = unbekannt
+std::string mapName(const GameData& d, int map)
+{
+    const NamePair* n = d.mapLocation(map);
+    return n ? n->de : std::string();
+}
+
 std::string itemName(const GameData& d, int id)
 {
     return id > 0 && id < int(d.items.size()) ? d.items[id].de : std::string();
@@ -358,6 +365,7 @@ json live(const GameData& d, const std::string& state, const LiveSave* save, con
         {"badges", t.badgeCount},
         {"playTime", std::to_string(t.playTime.hours) + ":" + pad(t.playTime.minutes, 2)},
     };
+    out["location"] = mapName(d, c->map);
     json party = json::array();
     bool inBattle = false;
     for (size_t i = 0; i < c->party.size(); i++)
@@ -465,7 +473,11 @@ json runLog(const GameData& d, const RunState* run)
             }
             else if (type == "hatch") { if (e.met) sub.push_back(placeName(d, e.met)); }
             else if (type == "evolve") sub.push_back("aus " + speciesName(d, e.from) + " · Lv " + std::to_string(e.level));
-            else if (type == "death") sub.push_back("Lv " + std::to_string(e.level) + (e.from == 1 ? " · von Hand markiert" : e.from == 2 ? " · Soul Link" : ""));
+            else if (type == "death")
+            {
+                sub.push_back("Lv " + std::to_string(e.level) + (e.from == 1 ? " · von Hand markiert" : e.from == 2 ? " · Soul Link" : ""));
+                if (const std::string at = mapName(d, e.map); !at.empty()) sub.push_back(at);
+            }
             else if (type == "revive") sub.push_back(e.from == 2 ? "Tod zurückgenommen · Soul Link"
                                                      : e.from == 3 ? "Tod zurückgenommen · vom Partner im Duo" : "Tod zurückgenommen");
             else if (type == "level") sub.push_back("Lv " + std::to_string(e.from) + " → " + std::to_string(e.level));
@@ -484,7 +496,8 @@ json runSummary(const GameData& d, const RunState* run, const SaveContents* live
     if (run)
         for (const auto& [id, m] : run->mons)
             if (m.fate == MonFate::Dead)
-                dead[id] = {{"level", m.deathLevel}, {"time", playTimeText(m.deathPlayTime)}, {"soulLink", !m.linkPartner.empty()}};
+                dead[id] = {{"level", m.deathLevel}, {"time", playTimeText(m.deathPlayTime)}, {"soulLink", !m.linkPartner.empty()},
+                            {"place", mapName(d, m.deathMap)}};
     out["dead"] = dead;
 
     // Nächster Level-Cap: erster Cap-Kampf ab dem nächsten Story-Kampf (gleiche Logik wie die Run-Seite; die Story-Marker
@@ -561,6 +574,7 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
             {"level", m->deathLevel > 0 ? m->deathLevel : m->level},
             {"place", m->origin == MonOrigin::Starter ? std::string("Starter") : placeName(d, m->eggMet ? m->eggMet : m->met)},
             {"time", playTimeText(m->deathPlayTime)},
+            {"diedAt", mapName(d, m->deathMap)},
         });
     }
     for (const RunMon* m : goneMons)

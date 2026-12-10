@@ -52,6 +52,7 @@ struct RunSnapshot
     int tid = 0, sid = 0;
     long long time = 0;             // Spielzeit in Sekunden
     std::array<bool, 8> badges{};
+    int map = -1;                   // Karte, auf der der Spieler steht (GameData::maps), -1 = unbekannt
     std::vector<MonSnap> mons;      // Reihenfolge: Team, Boxen, Pension (wie Hub)
     std::unordered_map<std::string, size_t> index;   // id → Platz in mons
 

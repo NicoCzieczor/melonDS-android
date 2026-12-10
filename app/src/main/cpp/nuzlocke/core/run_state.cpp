@@ -112,6 +112,7 @@ json entryJson(const RunLogEntry& e)
     if (e.metLevel) j["metLevel"] = e.metLevel;
     if (e.ball) j["ball"] = e.ball;
     if (e.bit >= 0) j["bit"] = e.bit;
+    if (e.map >= 0) j["map"] = e.map;
     j["badges"] = e.badges;
     return j;
 }
@@ -132,6 +133,7 @@ RunLogEntry entryFrom(const json& j)
     e.ball = j.value("ball", 0);
     e.bit = j.value("bit", -1);
     e.badges = j.value("badges", 0);
+    e.map = j.value("map", -1);
     return e;
 }
 
@@ -183,7 +185,11 @@ std::string runToJson(const RunState& r)
                   {"ball", m.ball}, {"metDate", dateJson(m.metDate)}, {"firstSeenMs", m.firstSeenMs},
                   {"firstSeenPlayTime", m.firstSeenPlayTime}, {"fate", fateName(m.fate)}};
         if (m.fate == MonFate::Dead)
+        {
             j["death"] = {{"ms", m.deathMs}, {"playTime", m.deathPlayTime}, {"level", m.deathLevel}, {"species", m.deathSpecies}};
+            if (m.deathMap >= 0)
+                j["death"]["map"] = m.deathMap;
+        }
         if (m.missingSince >= 0)
             j["missingSince"] = m.missingSince;
         if (!m.linkPartner.empty())
@@ -246,6 +252,7 @@ bool runFromJson(const std::string& text, RunState& r, std::string* error)
                 rm.deathPlayTime = d.value("playTime", 0LL);
                 rm.deathLevel = d.value("level", 0);
                 rm.deathSpecies = d.value("species", 0);
+                rm.deathMap = d.value("map", -1);
             }
             rm.missingSince = m.value("missingSince", -1LL);
             rm.linkPartner = m.value("linkPartner", std::string());
@@ -448,7 +455,10 @@ std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t now
                 rm.deathPlayTime = snap.time;
                 rm.deathLevel = m.level;
                 rm.deathSpecies = m.species;
-                add(out, entry("death", m, nowMs));
+                rm.deathMap = snap.map;
+                RunLogEntry e = entry("death", m, nowMs);
+                e.map = snap.map;
+                add(out, e);
                 break;
             }
             case EventType::Hatch:
@@ -552,6 +562,7 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs, int from)
     rm.fate = MonFate::Alive;
     rm.deathMs = 0;
     rm.deathPlayTime = 0;
+    rm.deathMap = -1;
     if (from == 0 && !rm.linkPartner.empty())
         rm.linkSpared = rm.linkPartner;   // von Hand: der Spieler will es lebendig – derselbe Partner tötet es nicht nochmal
     rm.linkPartner.clear();
@@ -579,6 +590,7 @@ bool RunTracker::markDead(const std::string& id, int64_t nowMs, const std::strin
     rm.fate = MonFate::Dead;
     rm.deathMs = nowMs;
     rm.deathPlayTime = run.playTime;
+    rm.deathMap = -1;                       // von Hand / Soul Link: Ort unbekannt
     rm.deathLevel = rm.level;
     rm.deathSpecies = rm.species;
     rm.linkPartner = linkPartner;
@@ -642,7 +654,12 @@ std::string describeEntry(const RunLogEntry& e, const GameData& d)
     if (e.type == "starter") return "Starter: " + species(e.species) + lv;
     if (e.type == "gift") return "Erhalten: " + species(e.species) + lv + (e.met ? " in " + place(e.met) : "");
     if (e.type == "egg") return "Ei erhalten" + (e.met ? " in " + place(e.met) : "");
-    if (e.type == "death") return "Tod: " + name + lv + (e.from == 1 ? " – von Hand markiert" : e.from == 2 ? " – Soul Link (Partner gestorben)" : "");
+    if (e.type == "death")
+    {
+        const NamePair* at = d.mapLocation(e.map);
+        return "Tod: " + name + lv + (at ? " auf " + at->de : "")
+             + (e.from == 1 ? " – von Hand markiert" : e.from == 2 ? " – Soul Link (Partner gestorben)" : "");
+    }
     if (e.type == "revive") return "Tod zurückgenommen: " + name + (e.from == 2 ? " – Soul Link (Partner lebt wieder)" : e.from == 3 ? " – vom Partner im Duo" : "");
     if (e.type == "hatch") return "Geschlüpft: " + species(e.species);
     if (e.type == "evolve") return "Entwickelt: " + (e.nick.empty() ? "" : e.nick + " – ") + species(e.from) + " → " + species(e.species);
