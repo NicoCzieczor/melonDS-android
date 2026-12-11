@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PokéHub Emu – erzeugt von tools/pokehub/gen-icon.mjs im Desktop-Fork, nicht von Hand ändern -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="18"
+                android:endX="54"
+                android:endY="90">
+                <item android:offset="0" android:color="#FF2F5ED6" />
+                <item android:offset="0.22" android:color="#FF6A57D2" />
+                <item android:offset="0.42" android:color="#FFB543C2" />
+                <item android:offset="0.55" android:color="#FFEA4CB4" />
+                <item android:offset="0.66" android:color="#FFFF5F9C" />
+                <item android:offset="0.8" android:color="#FFFB7480" />
+                <item android:offset="1" android:color="#FFE8834F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

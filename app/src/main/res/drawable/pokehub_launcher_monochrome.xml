@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PokéHub Emu – erzeugt von tools/pokehub/gen-icon.mjs im Desktop-Fork, nicht von Hand ändern -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.1349"
+        android:scaleY="0.1349"
+        android:translateX="19.47"
+        android:translateY="19.47">
+        <path
+            android:pathData="M96,86H416A30,30 0 0,1 446,116V396A30,30 0 0,1 416,426H96A30,30 0 0,1 66,396V116A30,30 0 0,1 96,86Z"
+            android:strokeColor="#FFF6F1FF"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M74,150H438"
+            android:strokeColor="#FFF6F1FF"
+            android:strokeWidth="11"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFF6F1FF"
+            android:pathData="M101,118A11,11 0 1,1 123,118A11,11 0 1,1 101,118Z" />
+        <path
+            android:fillColor="#FFF6F1FF"
+            android:pathData="M133,118A11,11 0 1,1 155,118A11,11 0 1,1 133,118Z" />
+        <path
+            android:fillColor="#FFF6F1FF"
+            android:pathData="M165,118A11,11 0 1,1 187,118A11,11 0 1,1 165,118Z" />
+        <path
+            android:pathData="M152,290A104,104 0 1,1 360,290A104,104 0 1,1 152,290Z"
+            android:strokeColor="#FFF6F1FF"
+            android:strokeWidth="13.87"
+            android:strokeLineCap="butt"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M152,290H214.4M297.6,290H360"
+            android:strokeColor="#FFF6F1FF"
+            android:strokeWidth="11.35"
+            android:strokeLineCap="butt"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M221.18,290A34.82,34.82 0 1,1 290.82,290A34.82,34.82 0 1,1 221.18,290Z"
+            android:strokeColor="#FFF6F1FF"
+            android:strokeWidth="13.55"
+            android:strokeLineCap="butt"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFF6F1FF"
+            android:pathData="M237.41,290A18.59,18.59 0 1,1 274.59,290A18.59,18.59 0 1,1 237.41,290Z" />
+    </group>
+</vector>
