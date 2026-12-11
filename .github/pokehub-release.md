@@ -1,3 +1,7 @@
+**Neu in 0.8.1 – eigenes Symbol**
+
+- PokéHub Emu hat jetzt ein eigenes App-Symbol (Fenster mit Pokéball) statt der Melone von melonDS. Sonst ändert sich nichts.
+
 **Neu in 0.8.0 – Begegnungen**
 
 - **Begegnungen:** PokéHub → „Begegnungen“ zeigt den Ort, an dem du gerade bist, den davor und die nächsten zwei – mit Erstbegegnung, Fang oder „verpasst“. „Alle Orte anzeigen“ klappt die ganze Liste auf.
