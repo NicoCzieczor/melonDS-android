@@ -1,0 +1,86 @@
+// PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
+//
+// Alles, was je Spiel anders ist, hinter einer Schnittstelle (CLAUDE.md 15 „Mehrere Spiele“, S2/W2 Phase 1):
+// Wie sieht ein Team im RAM aus, wo liegt der Spielstand und wie liest man ihn, woran erkennt man einen Kampf, welche
+// Datendatei gehört dazu. Session, Locator, BattleWatch und die Oberflächen kennen nur diese Schnittstelle – ein neues
+// Spiel braucht ein neues Modul und seine Daten, sonst nichts.
+//
+// GameModule ist eine abstrakte Klasse (wie ein Interface in Java): „= 0“ heißt, jedes Spiel muss die Funktion selbst
+// liefern. Je Spiel gibt es genau ein Modul-Objekt – statisch, lebt die ganze Laufzeit, ändert sich nie. Zeiger darauf
+// dürfen deshalb ohne Sperre zwischen Threads weitergegeben werden. Bisher: Platin (game_platinum.h).
+//
+// Kein Qt, kein melonDS.
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "nuzlocke/core/battle.h"
+#include "nuzlocke/core/locator.h"
+#include "nuzlocke/core/save_block.h"
+
+namespace nuzlocke {
+
+class GameData;
+
+class GameModule
+{
+public:
+    virtual ~GameModule() = default;
+
+    // --- Kennung ---
+    // Schlüssel des Spiels: steht in Run-Dateien, im Duo und in GameData::game („platinum“)
+    virtual std::string key() const = 0;
+    // Originaldaten (Pokédex, Attacken …), erzeugt von tools/pokehub/gen-data-*.mjs: „pt-original.json“
+    virtual std::string dataFile() const = 0;
+    // Gehört der Spielcode der ROM („CPUD“) zu diesem Modul?
+    virtual bool handles(const std::string& gameCode) const = 0;
+
+    // --- Spielstand im RAM (für den Locator; ram[0] = DS-Adresse 0x02000000) ---
+    // Alle Team-Strukturen im RAM – die des Spielstands und die Kopien, die das Spiel für Kämpfe anlegt
+    virtual std::vector<PartyCopy> findParties(const uint8_t* ram, size_t size) const = 0;
+    // Kopien des Spielstands, gefunden über ihre Team-Struktur
+    virtual std::vector<SaveCandidate> saveBlocksFrom(const std::vector<PartyCopy>& parties, const uint8_t* ram,
+                                                      size_t size) const = 0;
+    // Warum ist die Kopie an offset gerade kein gültiger Spielstand? (Diagnose, Text für das Log)
+    virtual std::string explainSaveBlock(const uint8_t* ram, size_t size, size_t offset) const = 0;
+    // Spielstand an offset (aus saveBlocksFrom) herauskopieren. false = passt nicht mehr in den RAM.
+    virtual bool cutSave(const uint8_t* ram, size_t size, size_t offset, std::vector<uint8_t>& general,
+                         std::vector<uint8_t>& storage) const = 0;
+    // Lage der Team-Struktur relativ zum Spielstand (offset + partyOffset() = PartyCopy::offset)
+    virtual size_t partyOffset() const = 0;
+    // Größe eines Team-Eintrags (Platin 236 Byte) – höchstens PK4_PARTY_SIZE (PartyCopy::Mon::dec)
+    virtual size_t partyMonSize() const = 0;
+    // Team-Pokémon (entschlüsselt) sauber verschlüsselt an Platz slot der herauskopierten Kopie einsetzen
+    virtual void putPartyMon(const uint8_t* decrypted, int slot, std::vector<uint8_t>& general) const = 0;
+    // Fingerabdrücke der Bereiche („hat sich etwas geändert, und was?“) – ohne Spielzeit, sonst gäbe es jede Sekunde
+    // einen neuen Stand. watch = zusätzliche Einzel-Bytes in general (watchedBytes).
+    virtual SaveRegions saveRegions(const uint8_t* general, const uint8_t* storage,
+                                    const std::vector<size_t>& watch) const = 0;
+    // Bytes in general, auf die der Locator zusätzlich achtet (Story-Marker, Karte)
+    virtual std::vector<size_t> watchedBytes(const GameData& d) const = 0;
+
+    // --- Spielstand lesen ---
+    virtual SaveContents readSave(const GameData& d, const uint8_t* general, const uint8_t* storage) const = 0;
+
+    // --- Kämpfe (für BattleWatch) ---
+    // Alle Kampf-Strukturen im RAM (laufende und Reste). Kampfart in den PokéHub-Bits battle::TRAINER … (= Platin-Werte;
+    // andere Spiele übersetzen ihre eigenen Werte darauf).
+    virtual std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size,
+                                                     const std::vector<PartyCopy>& parties) const = 0;
+};
+
+// Modul zum Spielcode der ROM („CPUD“); nullptr = Spiel wird (noch) nicht unterstützt
+const GameModule* moduleForCode(const std::string& gameCode);
+// Modul zum Schlüssel („platinum“); nullptr = unbekannt
+const GameModule* moduleByKey(const std::string& key);
+// Alle Module
+const std::vector<const GameModule*>& allModules();
+
+// Live-Spielstand lesen – mit dem Modul, das ihn gefunden hat. Ohne Modul: leer.
+SaveContents readLive(const GameData& d, const LiveSave& save);
+
+} // namespace nuzlocke

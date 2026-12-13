@@ -168,6 +168,8 @@ Side buildSide(const SaveContents& live, const RunState* run)
     s.playTime = t.playTime.totalSeconds();
     s.badges = t.badges;
     s.champion = t.gameClear;
+    if (!live.game.empty())
+        s.game = live.game;
     if (run && (run->tid != t.tid || run->sid != t.sid || run->name != t.name))
         run = nullptr;
 

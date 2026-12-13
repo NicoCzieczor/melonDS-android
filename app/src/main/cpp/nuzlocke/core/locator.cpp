@@ -1,6 +1,7 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 
 #include "nuzlocke/core/locator.h"
+#include "nuzlocke/core/game_module.h"
 #include "nuzlocke/core/log.h"
 
 #include <algorithm>
@@ -19,31 +20,10 @@ inline uint32_t u32(const uint8_t* b, size_t o)
     return uint32_t(b[o]) | (uint32_t(b[o + 1]) << 8) | (uint32_t(b[o + 2]) << 16) | (uint32_t(b[o + 3]) << 24);
 }
 
-// FNV-1a (64 Bit) über einen Bereich – Fingerabdruck für „hat sich etwas geändert?“
-constexpr uint64_t FNV_START = 0xCBF29CE484222325ull;
-uint64_t fnv(const uint8_t* p, size_t n, uint64_t h = FNV_START)
-{
-    for (size_t i = 0; i < n; i++)
-    {
-        h ^= p[i];
-        h *= 0x100000001B3ull;
-    }
-    return h;
-}
-
-constexpr size_t BOX_BYTES = pt::BOX_SLOTS * PK4_BOX_SIZE;
-
 std::string hex32(uint32_t v)
 {
     char buf[16];
     std::snprintf(buf, sizeof buf, "0x%08X", unsigned(v));
-    return buf;
-}
-
-std::string hex16(uint32_t v)
-{
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "0x%04X", unsigned(v));
     return buf;
 }
 
@@ -63,6 +43,16 @@ std::string seconds(int reads)   // Lesevorgänge → ungefähre Sekunden (4 pro
 
 } // namespace
 
+uint64_t fingerprint(const uint8_t* p, size_t n, uint64_t h)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        h ^= p[i];
+        h *= 0x100000001B3ull;
+    }
+    return h;
+}
+
 uint64_t monKey(const uint8_t* d)
 {
     return (uint64_t(u32(d, 0)) << 32) | (uint64_t(u16(d, 0x0C)) << 16) | u16(d, 0x0E);
@@ -76,168 +66,40 @@ bool PartyCopy::allValid() const
     return count > 0;
 }
 
-namespace {
-
-// Ein Team-Eintrag: entschlüsselbar (auch als Zwischenstand), Art 1–493, Kampfwerte glaubhaft
-bool decodePartyMon(const uint8_t* raw, PartyCopy::Mon& m)
-{
-    m.valid = decodePk4(raw, PK4_PARTY_SIZE, m.dec.data()) == Pk4Status::Ok;
-    if (m.valid)
-    {
-        const uint32_t species = u16(m.dec.data(), 0x08);
-        m.valid = species >= 1 && species <= 493 && partyStatsPlausible(m.dec.data());
-    }
-    m.key = m.valid ? monKey(m.dec.data()) : 0;
-    return m.valid;
-}
-
-} // namespace
-
-std::vector<PartyCopy> findParties(const uint8_t* ram, size_t size)
-{
-    std::vector<PartyCopy> out;
-    // o = Position der Kapazität, 4-Byte-ausgerichtet
-    for (size_t o = 0; o + 8 <= size; o += 4)
-    {
-        if (u32(ram, o) != 6)
-            continue;
-        const uint32_t count = u32(ram, o + 4);
-        if (count < 1 || count > 6)
-            continue;
-        const size_t first = o + 8;
-        if (first + count * PK4_PARTY_SIZE > size)
-            continue;
-        PartyCopy p;
-        p.offset = o;
-        p.count = int(count);
-        // Vorfilter: einer der ersten beiden Plätze muss gültig sein – sonst ist es (fast sicher) kein Team
-        const bool v0 = decodePartyMon(ram + first, p.mons[0]);
-        const bool v1 = count > 1 && decodePartyMon(ram + first + PK4_PARTY_SIZE, p.mons[1]);
-        if (!v0 && !v1)
-            continue;
-        for (uint32_t i = 2; i < count; i++)
-            decodePartyMon(ram + first + i * PK4_PARTY_SIZE, p.mons[i]);
-        out.push_back(std::move(p));
-    }
-    return out;
-}
-
-std::vector<SaveCandidate> saveBlocksFrom(const std::vector<PartyCopy>& parties, const uint8_t* ram, size_t size)
-{
-    std::vector<SaveCandidate> out;
-    const size_t need = pt::GENERAL_SIZE + pt::STORAGE_SIZE;
-    for (const PartyCopy& p : parties)
-    {
-        if (!p.allValid() || p.offset < pt::PARTY_CAPACITY)
-            continue;
-        const size_t block = p.offset - pt::PARTY_CAPACITY;
-        if (block + need > size)
-            continue;
-        const uint8_t* g = ram + block;
-        const PlayTime time = readPlayTime(g);
-        if (time.hours > 999 || time.minutes > 59 || time.seconds > 59)
-            continue;
-        // Mindestens ein Team-Pokémon muss dem Trainer des Blocks gehören (der Starter immer) – so fallen die
-        // Kopien im Kampf weg, denn vor ihnen steht kein Trainer
-        const uint32_t tid = u16(g, pt::TRAINER + 0x10), sid = u16(g, pt::TRAINER + 0x12);
-        bool own = false;
-        for (int i = 0; i < p.count; i++)
-            own = own || (u16(p.mons[i].dec.data(), 0x0C) == tid && u16(p.mons[i].dec.data(), 0x0E) == sid);
-        if (own)
-            out.push_back({block, p.count, time});
-    }
-    return out;
-}
-
-std::vector<SaveCandidate> findSaveBlocks(const uint8_t* ram, size_t size)
-{
-    return saveBlocksFrom(findParties(ram, size), ram, size);
-}
-
-std::string explainSaveBlock(const uint8_t* ram, size_t size, size_t offset)
-{
-    if (offset + pt::GENERAL_SIZE + pt::STORAGE_SIZE > size)
-        return "liegt außerhalb des RAM";
-    const uint8_t* g = ram + offset;
-    if (u32(g, pt::PARTY_CAPACITY) != 6)
-        return "Team-Kopf: Kapazität " + std::to_string(u32(g, pt::PARTY_CAPACITY)) + " statt 6";
-    const uint32_t count = u32(g, pt::PARTY_COUNT);
-    if (count < 1 || count > 6)
-        return "Team-Anzahl " + std::to_string(count);
-    const PlayTime time = readPlayTime(g);
-    if (time.hours > 999 || time.minutes > 59 || time.seconds > 59)
-        return "Spielzeit unplausibel (" + timeText(time) + ")";
-
-    const uint32_t tid = u16(g, pt::TRAINER + 0x10), sid = u16(g, pt::TRAINER + 0x12);
-    bool own = false;
-    uint8_t dec[PK4_PARTY_SIZE];
-    for (uint32_t i = 0; i < count; i++)
-    {
-        const uint8_t* raw = g + pt::PARTY + i * PK4_PARTY_SIZE;
-        const std::string slot = "Team-Platz " + std::to_string(i + 1) + " von " + std::to_string(count);
-        const Pk4Status status = decodePk4(raw, PK4_PARTY_SIZE, dec);   // versucht verschlüsselt und offen
-        if (status == Pk4Status::Empty)
-            return slot + ": leer";
-        if (status == Pk4Status::BadChecksum)
-            return slot + ": Prüfsumme falsch (verschlüsselt und offen), Flags " + hex16(u16(raw, 4));
-        const uint32_t species = u16(dec, 0x08);
-        if (species < 1 || species > 493)
-            return slot + ": Art " + std::to_string(species);
-        if (!partyStatsPlausible(dec))
-            return slot + ": Kampfwerte unplausibel, verschlüsselt und offen (Lv " + std::to_string(dec[0x8C]) + ", KP "
-                   + std::to_string(u16(dec, 0x8E)) + "/" + std::to_string(u16(dec, 0x90)) + ")";
-        own = own || (u16(dec, 0x0C) == tid && u16(dec, 0x0E) == sid);
-    }
-    return own ? "sieht gültig aus" : "kein Team-Pokémon gehört dem Trainer des Blocks";
-}
-
-bool SaveRegions::operator==(const SaveRegions& o) const
-{
-    return trainer == o.trainer && partyHead == o.partyHead && daycare == o.daycare && storageRest == o.storageRest
-           && watched == o.watched && std::equal(party, party + 6, o.party) && std::equal(boxes, boxes + pt::BOX_COUNT, o.boxes);
-}
-
 uint64_t SaveRegions::combined() const
 {
-    uint64_t parts[5 + 6 + pt::BOX_COUNT] = {trainer, partyHead, daycare, storageRest, watched};
-    std::copy(party, party + 6, parts + 5);
-    std::copy(boxes, boxes + pt::BOX_COUNT, parts + 11);
-    return fnv(reinterpret_cast<const uint8_t*>(parts), sizeof parts);
-}
-
-SaveRegions saveRegions(const uint8_t* g, const uint8_t* s, const std::vector<size_t>& watch)
-{
-    SaveRegions r;
-    r.watched = FNV_START;
-    for (size_t o : watch)
-        if (o < pt::GENERAL_SIZE - pt::FOOTER_SIZE)
-            r.watched = fnv(g + o, 1, r.watched);
-    r.trainer = fnv(g + pt::TRAINER, pt::PLAY_TIME);                       // Name, ID, Geld, Orden … (ohne Spielzeit)
-    r.partyHead = fnv(g + pt::PARTY_CAPACITY, 8);                           // Kapazität, Anzahl
-    for (int i = 0; i < 6; i++)
-        r.party[i] = fnv(g + pt::PARTY + i * PK4_PARTY_SIZE, PK4_PARTY_SIZE);
-    r.daycare = fnv(g + pt::DAYCARE, 2 * PK4_PARTY_SIZE);
-    for (int b = 0; b < pt::BOX_COUNT; b++)
-        r.boxes[b] = fnv(s + pt::BOXES + b * BOX_BYTES, BOX_BYTES);
-    // Rest des Storage-Blocks (aktuelle Box, Boxnamen, Hintergründe) ohne Footer
-    const size_t restStart = pt::BOXES + pt::BOX_COUNT * BOX_BYTES;
-    r.storageRest = fnv(s + restStart, pt::STORAGE_SIZE - pt::FOOTER_SIZE - restStart, fnv(s, pt::BOXES));
-    return r;
+    uint64_t h = FINGERPRINT_START;
+    for (const Part& p : parts)
+    {
+        const uint64_t v[3] = {uint64_t(p.kind), uint64_t(p.index), p.hash};
+        h = fingerprint(reinterpret_cast<const uint8_t*>(v), sizeof v, h);
+    }
+    return h;
 }
 
 std::string describeChanges(const SaveRegions& a, const SaveRegions& b)
 {
+    if (a.parts.size() != b.parts.size())
+        return "Aufbau geändert";
     std::string out;
     auto add = [&](const std::string& s) { out += (out.empty() ? "" : ", ") + s; };
-    if (a.trainer != b.trainer) add("Trainer");
-    if (a.partyHead != b.partyHead) add("Team-Anzahl");
-    for (int i = 0; i < 6; i++)
-        if (a.party[i] != b.party[i]) add("Team-Platz " + std::to_string(i + 1));
-    if (a.daycare != b.daycare) add("Pension");
-    for (int i = 0; i < pt::BOX_COUNT; i++)
-        if (a.boxes[i] != b.boxes[i]) add("Box " + std::to_string(i + 1));
-    if (a.storageRest != b.storageRest) add("Boxnamen/aktuelle Box");
-    if (a.watched != b.watched) add("Story-Marker/Ort");
+    for (size_t i = 0; i < b.parts.size(); i++)
+    {
+        const SaveRegions::Part& p = b.parts[i];
+        if (a.parts[i] == p)
+            continue;
+        const std::string nr = std::to_string(p.index + 1);
+        switch (p.kind)
+        {
+        case SaveRegions::Trainer: add("Trainer"); break;
+        case SaveRegions::PartyHead: add("Team-Anzahl"); break;
+        case SaveRegions::Party: add("Team-Platz " + nr); break;
+        case SaveRegions::Daycare: add("Pension"); break;
+        case SaveRegions::Box: add("Box " + nr); break;
+        case SaveRegions::StorageRest: add("Boxnamen/aktuelle Box"); break;
+        case SaveRegions::Watched: add("Story-Marker/Ort"); break;
+        }
+    }
     return out.empty() ? "nichts" : out;
 }
 
@@ -300,7 +162,7 @@ void Locator::mergeParty(const std::vector<PartyCopy>& parties, size_t saveHeade
             const PartyCopy::Mon& m = p.mons[i];
             if (!m.valid || !inTeam(m.key))
                 continue;
-            const uint64_t h = fnv(m.dec.data(), PK4_PARTY_SIZE);
+            const uint64_t h = fingerprint(m.dec.data(), game->partyMonSize());
             MonTrack& t = monTracks[{p.offset, m.key}];
             if (t.seen == 0)
                 t.changed = p.offset == saveHeader ? tick : 0;
@@ -333,7 +195,7 @@ void Locator::mergeParty(const std::vector<PartyCopy>& parties, size_t saveHeade
         // „aus dem Kampf“ nur, wenn der Inhalt sich wirklich vom Spielstand unterscheidet (Schaden, Trank …)
         auto saveTrack = monTracks.find({saveHeader, keys[i]});
         fromBattle[i] = bestCopy != saveHeader && (saveTrack == monTracks.end() || saveTrack->second.hash != best->hash);
-        encryptPk4(best->dec.data(), PK4_PARTY_SIZE, general.data() + pt::PARTY + i * PK4_PARTY_SIZE);
+        game->putPartyMon(best->dec.data(), i, general);
     }
 }
 
@@ -352,9 +214,9 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
         return result;
     };
     const uint64_t tick = ++st.reads;
-    lastParties = findParties(ram, size);
+    lastParties = game->findParties(ram, size);
     const std::vector<PartyCopy>& parties = lastParties;
-    const std::vector<SaveCandidate> cands = saveBlocksFrom(parties, ram, size);
+    const std::vector<SaveCandidate> cands = game->saveBlocksFrom(parties, ram, size);
     st.candidates = int(cands.size());
 
     // Spielzeit jeder Kopie verfolgen: wann hat sie sich zuletzt bewegt?
@@ -379,7 +241,7 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
     // davor und danach ist ein fertiger Stand
     if (cands.empty())
     {
-        noteProblem(true, current == SIZE_MAX ? "noch keine" : explainSaveBlock(ram, size, current));
+        noteProblem(true, current == SIZE_MAX ? "noch keine" : game->explainSaveBlock(ram, size, current));
         if (++missed >= LOST_AFTER && st.state == LiveState::Live)
         {
             st.state = LiveState::Lost;
@@ -410,7 +272,7 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
         auto it = tracks.find(current);
         if (it != tracks.end() && it->second.changed > tracks[best->offset].changed)
         {
-            noteProblem(true, explainSaveBlock(ram, size, current));
+            noteProblem(true, game->explainSaveBlock(ram, size, current));
             return finish(false);
         }
     }
@@ -431,14 +293,17 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
     st.playTime = best->playTime.totalSeconds();
     st.ticking = tracks[current].changed > 0;
 
-    const uint8_t* g = ram + current;
-    const uint8_t* s = g + pt::STORAGE_OFFSET;
-    // Team je Pokémon aus der neuesten Kopie (im Kampf die Kampf-Kopie) in eine Kopie des General-Blocks einsetzen
-    std::vector<uint8_t> general(g, g + pt::GENERAL_SIZE);
+    // Spielstand herauskopieren und das Team je Pokémon aus der neuesten Kopie (im Kampf die Kampf-Kopie) einsetzen
+    std::vector<uint8_t> general, storage;
+    if (!game->cutSave(ram, size, current, general, storage))
+    {
+        noteProblem(true, "liegt außerhalb des RAM");
+        return finish(false);
+    }
     std::array<bool, 6> fromBattle{};
-    mergeParty(parties, current + pt::PARTY_CAPACITY, general, fromBattle, tick);
+    mergeParty(parties, current + game->partyOffset(), general, fromBattle, tick);
 
-    const SaveRegions regions = saveRegions(general.data(), s, watch);
+    const SaveRegions regions = game->saveRegions(general.data(), storage.data(), watch);
     const bool stable = haveLast && regions == last;
     if (!stable)
     {
@@ -460,9 +325,10 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
         return finish(false);
 
     auto out = std::make_shared<LiveSave>();
+    out->game = game;
     out->address = st.address;
     out->general = std::move(general);
-    out->storage.assign(s, s + pt::STORAGE_SIZE);
+    out->storage = std::move(storage);
     out->frame = frame;
     out->partyFromBattle = fromBattle;
     published = std::move(out);

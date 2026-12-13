@@ -111,7 +111,7 @@ struct RunState
     RunSnapshot last;                   // letzter verarbeiteter Abzug (auch über Neustarts: Fänge dazwischen werden erkannt)
     bool haveLast = false;
 
-    std::string fileStem() const;       // „Nico-13706-52857“ (nur A–Z, a–z, 0–9, -, _)
+    std::string fileStem() const;       // „Nico-13706-52857“ (nur A–Z, a–z, 0–9, -, _); nicht Platin: „black2-Nico-…“
     int countFate(MonFate f) const;
 };
 

@@ -182,6 +182,7 @@ std::vector<size_t> watchedGeneralBytes(const GameData& data)
 SaveContents readSaveBlocks(const GameData& data, const uint8_t* g, const uint8_t* s)
 {
     SaveContents out;
+    out.game = "platinum";
     out.trainer = readTrainer(data, g);
     const int count = std::min<int>(g[pt::PARTY_COUNT], 6);
     out.fightsDone = readFightsDone(data, g, out.trainer, count);

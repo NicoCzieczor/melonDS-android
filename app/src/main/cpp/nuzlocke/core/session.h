@@ -7,7 +7,8 @@
 //    in sich konsistent. Hier nur kurze Arbeit – nie UI, Dateien oder Netzwerk (das Spiel würde ruckeln).
 //    Alle READ_EVERY Frames kopiert er den Main-RAM (4 MB, deutlich unter 1 ms) für den Hintergrund-Thread.
 //  - Hintergrund-Thread („Worker“, startet beim ersten Frame): sucht darin den Spielstand (Locator) und legt jeden
-//    neuen bestätigten Stand als unveränderlichen Schnappschuss ab.
+//    neuen bestätigten Stand als unveränderlichen Schnappschuss ab. Wie, weiß das Spielmodul (game_module.h), das die
+//    Oberfläche beim Laden einer ROM setzt (setGame). Ohne Modul (Spiel nicht unterstützt) sucht er nicht.
 //  - live()/liveRevision()/requestRamCopy() dürfen aus jedem Thread kommen (z. B. aus der Oberfläche).
 
 #pragma once
@@ -15,6 +16,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -29,6 +31,7 @@
 namespace nuzlocke {
 
 class GameData;
+class GameModule;
 
 class Session
 {
@@ -59,10 +62,17 @@ public:
     // (auto-kein-stand-<Frame>.bin, höchstens 4 pro Programmstart). Leer = aus.
     void setDiagnosticsDir(const std::string& dir);
 
+    // Laufendes Spiel (moduleForCode zum Spielcode der ROM; nullptr = nicht unterstützt → keine Suche). Billig, darf
+    // aus jedem Thread kommen, auch aus dem Emu-Thread. Beim Wechsel fängt der Worker neu an (Suche, Kampf, Daten).
+    void setGame(const GameModule* game);
+
     // Run-Zustand (run_state.h): Der Worker führt ihn bei jedem neuen Stand mit – auch wenn keine Oberfläche offen ist.
-    // Vor dem ersten Spiel setzen: Spieldaten (nur für Box-Level und lesbare Log-Zeilen; unveränderlich, darf aus dem
-    // Worker gelesen werden) und Ordner für die Run-Dateien.
-    void setGameData(std::shared_ptr<const GameData> data);
+    // Einmal beim Start setzen: woher die Spieldaten eines Spiels kommen (Originaldaten; für Box-Level, Story-Marker und
+    // lesbare Log-Zeilen – unveränderlich, der Worker liest sie) und der Ordner für die Run-Dateien.
+    // Die Funktion ruft der Worker beim Spielwechsel auf (nie der Emu-Thread) – sie darf etwas laden, muss aber
+    // threadsicher sein. nullptr = (noch) keine Daten, der Worker fragt beim nächsten Lesen wieder.
+    using DataProvider = std::function<std::shared_ptr<const GameData>(const GameModule&)>;
+    void setDataProvider(DataProvider provider);
     void setRunDir(const std::string& dir);
     // Aktueller Run als unveränderlicher Schnappschuss (nullptr = noch keiner); Revision steigt bei jeder Änderung
     uint64_t runRevision() const { return runRev.load(std::memory_order_acquire); }
@@ -85,10 +95,12 @@ public:
 
 private:
     void workerLoop();
+    void switchGame(const GameModule* to);   // Worker: anderes Spiel → Suche, Kampf, Daten neu
     void trackRun();   // Worker: neuer Stand → Run-Zustand, Log, Speichern
 
     std::atomic<uint64_t> frames{0};
     std::atomic<bool> copyRequested{false};   // schnell prüfbar in jedem Frame, ohne Mutex
+    std::atomic<const GameModule*> game{nullptr};   // setGame
     std::mutex copyMutex;                      // schützt copyPromise
     std::promise<std::vector<uint8_t>> copyPromise;
 
@@ -101,19 +113,21 @@ private:
     std::atomic<bool> workPending{false};
     std::vector<uint8_t> ramCopy;
     uint64_t ramFrame = 0;
-    Locator locator;                           // nur im Worker benutzt
-    BattleWatch battles;                       // nur im Worker
+    const GameModule* workerGame = nullptr;    // nur im Worker: Spiel, für das locator/battles gebaut sind
+    std::unique_ptr<Locator> locator;          // nur im Worker; nullptr = kein unterstütztes Spiel
+    std::unique_ptr<BattleWatch> battles;      // nur im Worker
     std::shared_ptr<const LiveBattle> endedBattle;   // nur im Worker: in diesem Lesevorgang beendeter Kampf
     std::shared_ptr<const LiveBattle> loggedBattle;  // nur im Worker: zuletzt ins Log geschriebener laufender Kampf
     std::shared_ptr<const GameData> watchedData;   // nur im Worker: Daten, deren Story-Marker der Locator beobachtet
 
-    mutable std::mutex liveMutex;              // schützt liveNow, diagDir, gameData, runDir, fateQueue, runNow
+    mutable std::mutex liveMutex;              // schützt liveNow, diagDir, gameData, dataProvider, runDir, fateQueue, runNow
     Live liveNow;
     std::atomic<uint64_t> liveRev{0};
     std::string diagDir;
     int dumpsLeft = 4;                         // nur im Worker
 
-    std::shared_ptr<const GameData> gameData;
+    std::shared_ptr<const GameData> gameData;  // Daten zum Spiel des Workers (vom dataProvider)
+    DataProvider dataProvider;
     std::string runDir;
     struct FateChange
     {

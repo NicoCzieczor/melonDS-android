@@ -100,6 +100,7 @@ struct BadSlot
 
 struct SaveContents
 {
+    std::string game;                     // Spiel (GameModule::key), z. B. "platinum"; leer = unbekannt
     TrainerInfo trainer;
     std::vector<Pokemon> party;
     std::vector<BoxInfo> boxes;           // leer, wenn ohne Storage-Block gelesen
@@ -119,6 +120,7 @@ struct PlayerLocation
 
 // general/storage zeigen auf den Blockanfang (in der Datei oder im RAM); der Aufrufer sorgt dafür, dass
 // GENERAL_SIZE bzw. STORAGE_SIZE Byte lesbar sind. storage = nullptr → ohne Boxen.
+// Live-Stand aus dem RAM: lieber readLive (game_module.h) – das nimmt das Modul des Spiels.
 SaveContents readSaveBlocks(const GameData& data, const uint8_t* general, const uint8_t* storage);
 TrainerInfo readTrainer(const GameData& data, const uint8_t* general);
 PlayTime readPlayTime(const uint8_t* general);

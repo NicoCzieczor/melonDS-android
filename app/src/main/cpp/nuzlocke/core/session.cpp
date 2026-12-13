@@ -2,6 +2,7 @@
 
 #include "nuzlocke/core/session.h"
 #include "nuzlocke/core/encounters.h"
+#include "nuzlocke/core/game_module.h"
 #include "nuzlocke/core/log.h"
 #include "nuzlocke/core/save_block.h"
 #include "nuzlocke/core/tracker.h"
@@ -69,35 +70,53 @@ void Session::workerLoop()
                 return;
         }
 
+        // Anderes Spiel geladen (oder das erste) → Suche, Kampf und Daten neu
+        if (const GameModule* g = game.load(std::memory_order_acquire); g != workerGame)
+            switchGame(g);
+        if (!locator)
+        {
+            workPending.store(false, std::memory_order_release);   // Spiel nicht unterstützt → nichts zu suchen
+            continue;
+        }
+
         // Story-Marker und Karte mitbeobachten (Sieg/Ortswechsel sofort sehen, nicht erst bei der nächsten anderen Änderung)
         {
             std::shared_ptr<const GameData> data;
+            DataProvider provider;
             {
                 std::lock_guard<std::mutex> lock(liveMutex);
                 data = gameData;
+                if (!data)
+                    provider = dataProvider;
+            }
+            if (!data && provider)   // noch keine Daten (Start, Provider später gesetzt) → jetzt holen
+            {
+                data = provider(*workerGame);
+                std::lock_guard<std::mutex> lock(liveMutex);
+                gameData = data;
             }
             if (data != watchedData)
             {
                 watchedData = data;
-                locator.watchGeneralBytes(data ? watchedGeneralBytes(*data) : std::vector<size_t>{});
+                locator->watchGeneralBytes(data ? workerGame->watchedBytes(*data) : std::vector<size_t>{});
             }
         }
-        const bool fresh = locator.update(ramCopy.data(), ramCopy.size(), ramFrame);
+        const bool fresh = locator->update(ramCopy.data(), ramCopy.size(), ramFrame);
         // Kämpfe: mit den Team-Strukturen, die der Locator gerade gefunden hat (liest den RAM-Puffer, also vor der Rückgabe)
-        const bool battleChanged = battles.update(ramCopy.data(), ramCopy.size(), locator.parties());
-        endedBattle = battles.ended();
+        const bool battleChanged = battles->update(ramCopy.data(), ramCopy.size(), locator->parties());
+        endedBattle = battles->ended();
         std::string dumpDir;
         {
             std::lock_guard<std::mutex> lock(liveMutex);
             if (battleChanged)
             {
-                battleNow = battles.current();
+                battleNow = battles->current();
                 battleRev.fetch_add(1, std::memory_order_release);
             }
-            const LocatorStatus& s = locator.status();
+            const LocatorStatus& s = locator->status();
             const bool statusChanged = s.state != liveNow.status.state || s.address != liveNow.status.address;
             liveNow.status = s;
-            liveNow.save = locator.save();
+            liveNow.save = locator->save();
             if (fresh || statusChanged)
                 liveRev.fetch_add(1, std::memory_order_release);
             dumpDir = diagDir;
@@ -105,7 +124,7 @@ void Session::workerLoop()
 
         // Fehlersuche: hängt der Stand, die RAM-Kopie für die Auswertung ohne Emulator sichern (Datei schreiben ist
         // hier im Worker erlaubt – nie im Emu-Thread)
-        const int stuck = locator.unstableReads();
+        const int stuck = locator->unstableReads();
         if (!dumpDir.empty() && dumpsLeft > 0 && (stuck == 20 || stuck == 60))
         {
             dumpsLeft--;
@@ -113,13 +132,36 @@ void Session::workerLoop()
             std::ofstream f(path, std::ios::binary);
             f.write(reinterpret_cast<const char*>(ramCopy.data()), std::streamsize(ramCopy.size()));
             Log::write((f ? "Diagnose-Dump gespeichert: " : "Diagnose-Dump fehlgeschlagen: ") + path + " – "
-                       + locator.lastProblem());
+                       + locator->lastProblem());
         }
         workPending.store(false, std::memory_order_release);   // Puffer zurück an den Emu-Thread
 
         // Run mitführen (arbeitet mit dem veröffentlichten Stand, nicht mit dem RAM-Puffer)
         trackRun();
     }
+}
+
+void Session::switchGame(const GameModule* to)
+{
+    workerGame = to;
+    // Noch ungespeicherte Kleinigkeiten des bisherigen Runs sichern (Ereignisse sind schon gespeichert)
+    if (tracker.dirty())
+        tracker.flush();
+    locator = to ? std::make_unique<Locator>(*to) : nullptr;
+    battles = to ? std::make_unique<BattleWatch>(*to) : nullptr;
+    watchedData.reset();
+    endedBattle.reset();
+    loggedBattle.reset();
+    trackedSave.reset();
+    {
+        std::lock_guard<std::mutex> lock(liveMutex);
+        gameData.reset();   // die passenden holt der Worker beim nächsten Lesen
+        liveNow = Live{};
+        battleNow.reset();
+    }
+    liveRev.fetch_add(1, std::memory_order_release);
+    battleRev.fetch_add(1, std::memory_order_release);
+    Log::write(to ? "Spielmodul: " + to->key() + " – suche den Spielstand" : "Spiel wird nicht unterstützt – keine Suche");
 }
 
 namespace {
@@ -145,22 +187,22 @@ void Session::trackRun()
 
     const int64_t now = nowMs();
     std::vector<RunLogEntry> entries;
-    const LocatorStatus& st = locator.status();
+    const LocatorStatus& st = locator->status();
     // Nur der echte Spielstand zählt (gewählte Kopie, Spielzeit läuft, Stand von genau dieser Kopie). Ladepuffer auf dem
     // Titelbild stehen still, sind teils überschrieben und können ältere Boxen haben – daraus kam ein falscher
     // Grundstand (Nicos Tests 03.12.2026: „Gefangen: Elevoltek“ direkt nach dem Laden, siehe Locator::runSave).
-    const std::shared_ptr<const LiveSave> save = locator.runSave();
+    const std::shared_ptr<const LiveSave> save = locator->runSave();
     if (save && save != trackedSave)
     {
         // Neuer bestätigter Stand (oder der erste, seit die Spielzeit läuft) → Abzug → Ereignisse (≈ 0,3 ms)
         trackedSave = save;
-        entries = tracker.update(makeSnapshot(readSaveBlocks(*data, save->general.data(), save->storage.data())), now, data.get());
+        entries = tracker.update(makeSnapshot(readLive(*data, *save)), now, data.get());
     }
     else if (save && st.playTime >= 0)
         entries = tracker.tick(st.playTime, now);   // fehlende Pokémon gelten nach 30 s Spielzeit als weg
 
     // Kämpfe ins Log; ein beendeter Wildkampf kommt in den Run (nur bei laufender Spielzeit – wie die Ereignisse)
-    if (const auto cur = battles.current(); cur && cur != loggedBattle)
+    if (const auto cur = battles->current(); cur && cur != loggedBattle)
     {
         loggedBattle = cur;
         Log::write(describeBattle(*data, *cur));
@@ -212,10 +254,15 @@ void Session::trackRun()
     }
 }
 
-void Session::setGameData(std::shared_ptr<const GameData> data)
+void Session::setGame(const GameModule* g)
+{
+    game.store(g, std::memory_order_release);
+}
+
+void Session::setDataProvider(DataProvider provider)
 {
     std::lock_guard<std::mutex> lock(liveMutex);
-    gameData = std::move(data);
+    dataProvider = std::move(provider);
 }
 
 void Session::setRunDir(const std::string& dir)

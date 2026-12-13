@@ -15,6 +15,7 @@
 #include "nuzlocke/core/duo_host.h"
 #include "nuzlocke/core/duo_state.h"
 #include "nuzlocke/core/game_data.h"
+#include "nuzlocke/core/game_module.h"
 #include "nuzlocke/core/games.h"
 #include "nuzlocke/core/hub_views.h"
 #include "nuzlocke/core/log.h"
@@ -137,11 +138,15 @@ void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir
 
     const std::string runs = filesDir + "/runs";
     nuzlocke::Log::write("Run-Dateien: " + runs);
+    // Spieldaten für den Run je Spiel: bisher nur die Platin-Originaldaten (der Worker fragt beim Spielwechsel)
+    auto provider = [](const nuzlocke::GameModule& game) -> std::shared_ptr<const nuzlocke::GameData> {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        return g_data && g_data->game == game.key() ? g_data : nullptr;
+    };
     for (nuzlocke::Session& s : g_sessions)
     {
         s.setRunDir(runs);   // erst der Ordner, dann die Daten (mit Daten fängt der Run an)
-        if (data)
-            s.setGameData(data);
+        s.setDataProvider(provider);
     }
 
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -161,15 +166,19 @@ void onFrame(int instanceId, melonDS::NDS& nds)
 
 void onRomLoaded(int instanceId, melonDS::NDS& nds)
 {
-    if (!sessionFor(instanceId))
+    nuzlocke::Session* session = sessionFor(instanceId);
+    if (!session)
         return;
     std::string code;
     const auto* cart = nds.NDSCartSlot.GetCart();
     if (cart)
         code.assign(cart->GetHeader().GameCode, 4);
     const nuzlocke::GameId game = nuzlocke::identifyGame(code);
+    // Spielmodul an die Session (nullptr = Spiel wird nicht unterstützt → sie sucht nicht)
+    const nuzlocke::GameModule* module = code.empty() ? nullptr : nuzlocke::moduleForCode(code);
+    session->setGame(module);
     nuzlocke::Log::write("Spiel geladen: " + (game.key.empty() ? std::string("kein bekanntes Pokémon-Spiel") : game.nameDe)
-                         + " (" + code + ")" + (game.key == "platinum" || game.key.empty() ? "" : " – PokéHub kann bisher nur Platin"));
+                         + " (" + code + ")" + (module || game.key.empty() ? "" : " – PokéHub kann es noch nicht live lesen"));
 
     // Daten aus der ROM (nur für Spiele, zu denen es Originaldaten gibt – bisher Platin). Läuft im Lade-Thread, nicht im
     // Emu-Thread; dauert am Desktop ≈ 4 ms. Dieselbe ROM wie zuletzt → nichts zu tun.
@@ -268,12 +277,12 @@ std::string liveJson(int instanceId)
     const nuzlocke::Session::Live l = session->live();
     const nuzlocke::GameId game = nuzlocke::identifyGame(code);
 
-    // Zustände wie am Desktop (PokeHubBridge::refreshLive): none = keine ROM geladen, other = kein Platin,
+    // Zustände wie am Desktop (PokeHubBridge::refreshLive): none = keine ROM geladen, other = Spiel ohne Modul,
     // search = noch nie gefunden, live, lost = war da, ist weg (letzter Stand bleibt)
     std::string state;
     if (code.empty())
         state = "none";
-    else if (game.key != "platinum")
+    else if (!nuzlocke::moduleForCode(code))
         state = "other";
     else
         state = l.status.state == nuzlocke::LiveState::Live ? "live"
@@ -283,7 +292,7 @@ std::string liveJson(int instanceId)
     std::shared_ptr<const nuzlocke::SaveContents> contents;
     if (l.save && data && state != "none" && state != "other")
         contents = std::make_shared<const nuzlocke::SaveContents>(
-            nuzlocke::readSaveBlocks(*data, l.save->general.data(), l.save->storage.data()));
+            nuzlocke::readLive(*data, *l.save));
     nlohmann::json out = data ? nuzlocke::views::live(*data, state, l.save.get(), contents.get())
                               : nlohmann::json{{"state", state}};
     out["game"] = {{"code", code}, {"key", game.key}, {"name", game.nameDe}};

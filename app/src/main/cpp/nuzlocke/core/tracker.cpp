@@ -21,6 +21,8 @@ RunSnapshot makeSnapshot(const SaveContents& s)
     out.time = t.playTime.totalSeconds();
     out.badges = t.badges;
     out.map = s.map;
+    if (!s.game.empty())
+        out.game = s.game;
 
     auto add = [&](const Pokemon& m, MonArea area, int box, int slot, int level) {
         std::string id = m.key();

@@ -13,6 +13,8 @@ add_library(nuzlocke_core STATIC
     core/duo_state.cpp
     core/encounters.cpp
     core/game_data.cpp
+    core/game_module.cpp
+    core/game_platinum.cpp
     core/games.cpp
     core/hub_views.cpp
     core/locator.cpp

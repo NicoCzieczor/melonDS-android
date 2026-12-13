@@ -197,7 +197,14 @@ std::string RunState::fileStem() const
         n += (std::isalnum(static_cast<unsigned char>(c)) && static_cast<unsigned char>(c) < 128) || c == '-' || c == '_' ? c : '_';
     if (n.empty())
         n = "Trainer";
-    return n + "-" + std::to_string(tid) + "-" + std::to_string(sid);
+    // Andere Spiele als Platin mit Spiel vorn – sonst überschriebe ein Run mit gleichem Namen und gleichen IDs die
+    // Datei des anderen Spiels. Platin bleibt ohne (alte Dateien laden weiter).
+    std::string prefix;
+    if (!game.empty() && game != "platinum")
+        for (char c : game)
+            if (std::isalnum(static_cast<unsigned char>(c)) && static_cast<unsigned char>(c) < 128)
+                prefix += c;
+    return (prefix.empty() ? "" : prefix + "-") + n + "-" + std::to_string(tid) + "-" + std::to_string(sid);
 }
 
 int RunState::countFate(MonFate f) const
@@ -357,6 +364,7 @@ void RunTracker::add(std::vector<RunLogEntry>& out, RunLogEntry e)
 void RunTracker::openRun(const RunSnapshot& snap, int64_t nowMs, std::vector<RunLogEntry>& out)
 {
     RunState probe;
+    probe.game = snap.game;
     probe.name = snap.name;
     probe.tid = snap.tid;
     probe.sid = snap.sid;

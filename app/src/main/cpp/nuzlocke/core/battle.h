@@ -1,7 +1,8 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 //
 // Läuft gerade ein Kampf – gegen wen, wo, welche Art (wild, Trainer, Doppel, Static …) – und wie ist er ausgegangen?
-// Grundlage für „Erstbegegnung automatisch“ (CLAUDE.md 10.1, Phase 8).
+// Grundlage für „Erstbegegnung automatisch“ (CLAUDE.md 10.1, Phase 8). Die Suche im RAM macht das Spielmodul
+// (GameModule::findBattles, Platin: game_platinum.cpp), hier steht nur, wann ein Kampf beginnt und endet.
 //
 // Gefunden 10.12.2026 (CLAUDE.md 8.3 „Kampf-Struktur“, pret field_battle_data_transfer.h, an Nicos Kampf-Dumps geprüft):
 // Für jeden Kampf legt das Spiel eine FieldBattleDTO an: Kampfart, Zeiger auf die Teams (0 = Kopie des Spieler-Teams,
@@ -14,6 +15,9 @@
 //
 // Wilde Pokémon tragen schon im Kampf TID/SID des Spielers (pret CreateWildMon) → ihr Schlüssel ist der spätere
 // Fang-Schlüssel. Kein Qt, kein melonDS, keine Threads, keine Spieldaten (roh, entschlüsselt beim Empfänger).
+//
+// Die Bits und Ergebnisse unten sind die von Platin und gelten als PokéHub-Werte für alle Spiele (andere Module
+// übersetzen darauf).
 
 #pragma once
 
@@ -27,6 +31,7 @@
 
 namespace nuzlocke {
 
+class GameModule;
 struct PartyCopy;
 
 namespace battle {
@@ -40,16 +45,12 @@ constexpr uint32_t STATUS_FIRST_BATTLE = 1u << 0, STATUS_HONEY_TREE = 1u << 1, S
 // FieldBattleDTO.resultMask nach dem Kampf
 enum Result { Unknown = 0, Win = 1, Lose = 2, Draw = 3, Captured = 4, PlayerFled = 5, EnemyFled = 6 };
 const char* resultName(int r);   // "win", "lose", "draw", "captured", "fled", "enemyFled", "unknown"
-
-// Aufbau der FieldBattleDTO (Offsets)
-constexpr size_t DTO_TYPE = 0x00, DTO_PARTIES = 0x04, DTO_RESULT = 0x14, DTO_TRAINERS = 0x18, DTO_LABEL = 0x158,
-                 DTO_MAP = 0x15C, DTO_STATUS = 0x190, DTO_SIZE = 0x194;
 } // namespace battle
 
 // Ein Kampf (laufend oder gerade beendet). Unveränderlich, als shared_ptr<const> zwischen Threads.
 struct LiveBattle
 {
-    uint32_t address = 0;            // DS-Adresse der FieldBattleDTO
+    uint32_t address = 0;            // DS-Adresse der Kampf-Struktur (Platin: FieldBattleDTO)
     uint32_t type = 0;               // battle::TRAINER …
     uint32_t status = 0;             // battle::STATUS_…
     int map = -1;                    // Karte (GameData::maps)
@@ -69,6 +70,9 @@ struct LiveBattle
 class BattleWatch
 {
 public:
+    // game: Spielmodul des laufenden Spiels (Module sind statisch)
+    explicit BattleWatch(const GameModule& game) : game(&game) {}
+
     // true = Kampf begonnen oder beendet (dann current()/ended() abholen)
     bool update(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties);
 
@@ -78,19 +82,19 @@ public:
     std::shared_ptr<const LiveBattle> ended() const { return justEnded; }
 
 private:
+    const GameModule* game;
     std::shared_ptr<const LiveBattle> cur, justEnded, pending;
     int missed = 0;                  // Lesevorgänge in Folge ohne den laufenden Kampf
     uint64_t lastSig = 0;            // Fingerabdruck der Team-Strukturen beim letzten Suchen
     bool haveSig = false;
 };
 
-// Alle Kampf-Strukturen im RAM (laufende und Reste); ram[0] = DS-Adresse 0x02000000. active = Kampf läuft.
+// Eine Kampf-Struktur im RAM (laufend oder Rest, GameModule::findBattles). active = Kampf läuft.
 struct BattleCandidate
 {
     LiveBattle battle;
     bool active = false;
-    int rawResult = 0;
+    int rawResult = 0;               // Ergebnis-Feld roh (Bits 0–2 = battle::Result)
 };
-std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties);
 
 } // namespace nuzlocke

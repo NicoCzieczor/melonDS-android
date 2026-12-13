@@ -9,7 +9,7 @@
 
 #include "nuzlocke/core/encounters.h"
 #include "nuzlocke/core/game_data.h"
-#include "nuzlocke/core/games.h"
+#include "nuzlocke/core/game_module.h"
 #include "nuzlocke/core/hub_views.h"
 #include "nuzlocke/core/log.h"
 #include "nuzlocke/core/save_block.h"
@@ -54,9 +54,12 @@ void Host::tick(long long nowMs, Session* session, const GameData* data, const s
     if (session && data)
     {
         const Session::Live l = session->live();
-        if (l.save && l.status.state == LiveState::Live && l.status.ticking && identifyGame(gameCode).key == "platinum")
+        // Nur ein echter, laufender Spielstand des geladenen Spiels, gelesen mit dessen Daten
+        const GameModule* game = moduleForCode(gameCode);
+        if (l.save && l.status.state == LiveState::Live && l.status.ticking && game && l.save->game == game
+            && data->game == game->key())
         {
-            const SaveContents contents = readSaveBlocks(*data, l.save->general.data(), l.save->storage.data());
+            const SaveContents contents = readLive(*data, *l.save);
             const std::shared_ptr<const RunState> run = session->run();
             side = buildSide(contents, run.get());
             // Gesperrte Arten (Phase 8) – gelten im Soul Link für beide (CLAUDE.md 10.1)

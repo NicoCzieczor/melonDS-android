@@ -1,16 +1,14 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 //
-// Findet den laufenden Platin-Spielstand im Main-RAM und liest ihn mit.
+// Findet den laufenden Spielstand im Main-RAM und liest ihn mit. Was ein Spielstand ist und wie man ihn findet, weiß
+// das Spielmodul (game_module.h, z. B. Platin: game_platinum.h) – hier steht nur, welche Kopie gilt.
 //
-// Grundlage (CLAUDE.md 8.3 und 14, am RAM-Dump geprüft): Der Spielstand liegt im RAM 1:1 wie in der .sav –
-// General-Block (Trainer, Team, Pension …) und direkt dahinter der Storage-Block (Boxen). Es gibt mehrere Kopien
-// (z. B. einen übrig gebliebenen Ladepuffer). Live ist die Kopie, deren Spielzeit weiterläuft.
+// Grundlage (CLAUDE.md 8.3 und 14, am RAM-Dump geprüft): Es gibt mehrere Kopien des Spielstands im RAM (z. B. einen
+// übrig gebliebenen Ladepuffer). Live ist die Kopie, deren Spielzeit weiterläuft.
 //
-// Suche (jedes Mal, kostet ≈ 1–2 ms für 4 MB): An jeder 4-Byte-Stelle „Kapazität 6, Anzahl 1–6“ (Team-Kopf im
-// General-Block, +0x98/+0x9C) → dahinter so viele gültige Team-Pokémon (Prüfsumme, Kampfwerte glaubhaft) → Trainer-ID
-// im Block passt zu einem davon → Spielzeit plausibel. Das ist ein Kandidat.
-// Auswahl: die Kopie, deren Spielzeit sich zuletzt geändert hat; bei Gleichstand die höhere Spielzeit, dann die
-// bisherige. So gewinnt nach dem Laden eines Savestates oder einem Reset immer die weiterlaufende Kopie.
+// Suche (jedes Mal, kostet ≈ 1–2 ms für 4 MB): Das Modul findet alle Team-Strukturen und daraus die Kopien des
+// Spielstands. Auswahl: die Kopie, deren Spielzeit sich zuletzt geändert hat; bei Gleichstand die höhere Spielzeit,
+// dann die bisherige. So gewinnt nach dem Laden eines Savestates oder einem Reset immer die weiterlaufende Kopie.
 // Ein neuer Stand gilt erst, wenn er zweimal hintereinander gleich gelesen wurde (das Spiel schreibt evtl. über
 // mehrere Frames). Gelesen wird nur – nie in den RAM geschrieben.
 //
@@ -30,17 +28,20 @@
 
 namespace nuzlocke {
 
+class GameModule;
+
 constexpr uint32_t MAIN_RAM_BASE = 0x02000000;   // DS-Adresse von Offset 0 im Main-RAM
 
 // Bestätigter Spielstand, roh. Unveränderlich – wird als shared_ptr<const> zwischen Threads weitergegeben.
-// Entschlüsselt wird beim Empfänger (readSaveBlocks), mit dessen Spieldaten.
+// Entschlüsselt wird beim Empfänger (readLive in game_module.h), mit dessen Spieldaten.
 // Das Team im General-Block ist schon zusammengesetzt: je Pokémon der neueste Stand aus allen Kopien (im Kampf die
 // Kampf-Kopie, siehe Locator), sauber verschlüsselt wie im Ruhezustand.
 struct LiveSave
 {
-    uint32_t address = 0;            // DS-Adresse des General-Blocks
-    std::vector<uint8_t> general;    // pt::GENERAL_SIZE Byte
-    std::vector<uint8_t> storage;    // pt::STORAGE_SIZE Byte
+    const GameModule* game = nullptr;   // Modul, das ihn gefunden hat (weiß, was in general/storage steht)
+    uint32_t address = 0;            // DS-Adresse des Spielstands (Platin: General-Block)
+    std::vector<uint8_t> general;    // Platin: pt::GENERAL_SIZE Byte
+    std::vector<uint8_t> storage;    // Platin: pt::STORAGE_SIZE Byte
     uint64_t frame = 0;              // Frame der RAM-Kopie
     std::array<bool, 6> partyFromBattle{};   // Werte dieses Team-Platzes stammen aus einer Kampf-Kopie
 };
@@ -54,7 +55,7 @@ struct PartyCopy
     {
         bool valid = false;                          // entschlüsselbar, Art 1–493, Kampfwerte glaubhaft
         uint64_t key = 0;                            // PID, TID, SID (monKey)
-        std::array<uint8_t, PK4_PARTY_SIZE> dec{};   // entschlüsselt und sortiert
+        std::array<uint8_t, PK4_PARTY_SIZE> dec{};   // entschlüsselt und sortiert (größtes Format; GameModule::partyMonSize)
     };
     size_t offset = 0;               // Position der Kapazität im RAM
     int count = 0;
@@ -65,8 +66,9 @@ struct PartyCopy
 // Dauerhafter Schlüssel eines entschlüsselten Pokémon als Zahl (PID, TID, SID – wie Pokemon::key())
 uint64_t monKey(const uint8_t* decrypted);
 
-// Alle Team-Strukturen im RAM mit mindestens einem gültigen Pokémon unter den ersten beiden Plätzen
-std::vector<PartyCopy> findParties(const uint8_t* ram, size_t size);
+// FNV-1a (64 Bit) über einen Bereich – Fingerabdruck für „hat sich etwas geändert?“
+constexpr uint64_t FINGERPRINT_START = 0xCBF29CE484222325ull;
+uint64_t fingerprint(const uint8_t* p, size_t n, uint64_t start = FINGERPRINT_START);
 
 // Eine Kopie des Spielstands im RAM
 struct SaveCandidate
@@ -96,39 +98,43 @@ struct LocatorStatus
     bool ticking = false;
 };
 
-// Alle Kopien des Platin-Spielstands im RAM (siehe oben). ram[0] = DS-Adresse 0x02000000.
-std::vector<SaveCandidate> findSaveBlocks(const uint8_t* ram, size_t size);
-// Dasselbe aus schon gefundenen Team-Strukturen (spart die zweite Suche)
-std::vector<SaveCandidate> saveBlocksFrom(const std::vector<PartyCopy>& parties, const uint8_t* ram, size_t size);
-
-// Warum ist die Kopie an offset gerade kein gültiger Spielstand? (Diagnose, Text für das Log)
-std::string explainSaveBlock(const uint8_t* ram, size_t size, size_t offset);
-
 // Fingerabdrücke der Bereiche eines Spielstands (ohne Spielzeit und Footer) – „hat sich etwas geändert, und was?“
+// Welche Bereiche es gibt, legt das Spielmodul fest (GameModule::saveRegions), in fester Reihenfolge.
 struct SaveRegions
 {
-    uint64_t trainer = 0, partyHead = 0, daycare = 0, storageRest = 0;
-    uint64_t party[6] = {};
-    uint64_t boxes[pt::BOX_COUNT] = {};
-    uint64_t watched = 0;   // beobachtete Einzel-Bytes im General-Block (Story-Marker, Locator::watchGeneralBytes)
-    bool operator==(const SaveRegions& o) const;
+    enum Kind : uint8_t { Trainer, PartyHead, Party, Daycare, Box, StorageRest, Watched };
+    struct Part
+    {
+        Kind kind = Trainer;
+        int index = 0;               // Team-Platz, Box (ab 0)
+        uint64_t hash = 0;
+        bool operator==(const Part& o) const { return kind == o.kind && index == o.index && hash == o.hash; }
+    };
+    std::vector<Part> parts;
+
+    void add(Kind kind, int index, uint64_t hash) { parts.push_back({kind, index, hash}); }
+    bool operator==(const SaveRegions& o) const { return parts == o.parts; }
+    bool operator!=(const SaveRegions& o) const { return !(*this == o); }
     uint64_t combined() const;
 };
-SaveRegions saveRegions(const uint8_t* general, const uint8_t* storage, const std::vector<size_t>& watch = {});
 std::string describeChanges(const SaveRegions& before, const SaveRegions& after);   // z. B. „Team-Platz 2, Box 3“
 
 class Locator
 {
 public:
+    // game: Spielmodul des laufenden Spiels (muss so lange leben wie der Locator – Module sind statisch)
+    explicit Locator(const GameModule& game) : game(&game) {}
+
     // Ein Lesevorgang auf einer RAM-Kopie. true = neuer bestätigter Stand, abholen mit save().
     bool update(const uint8_t* ram, size_t size, uint64_t frame);
 
     std::shared_ptr<const LiveSave> save() const { return published; }
     const LocatorStatus& status() const { return st; }
 
-    // Zusätzlich auf diese Bytes im General-Block achten (Offsets): ändern sie sich, gibt es einen neuen Stand.
-    // Für die Story-Marker (storyMarkerBytes) – Skript-Variablen/Flags gehören sonst nicht zum Fingerabdruck, weil
-    // manche Variablen bei jedem Schritt zählen. Ohne das sähe die App einen Sieg erst bei der nächsten anderen Änderung.
+    // Zusätzlich auf diese Bytes im Spielstand achten (Offsets in LiveSave::general): ändern sie sich, gibt es einen
+    // neuen Stand. Für die Story-Marker (GameModule::watchedBytes) – Skript-Variablen/Flags gehören sonst nicht zum
+    // Fingerabdruck, weil manche Variablen bei jedem Schritt zählen. Ohne das sähe die App einen Sieg erst bei der
+    // nächsten anderen Änderung.
     void watchGeneralBytes(std::vector<size_t> offsets) { watch = std::move(offsets); }
 
     // Stand für den Run-Zustand: nur der bestätigte Stand der gerade gewählten Kopie, und nur wenn deren Spielzeit
@@ -163,6 +169,7 @@ private:
     void endProblem();
     std::string problemSummary() const;
 
+    const GameModule* game;
     LocatorStatus st;
     std::map<size_t, Track> tracks;  // je Kopie (Offset) – wann lief ihre Spielzeit zuletzt weiter?
     size_t current = SIZE_MAX;       // gewählte Kopie
