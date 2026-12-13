@@ -1,15 +1,17 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 //
-// Spieldaten (Platin): Typen, Attacken, Fähigkeiten, Pokémon mit Formen, Learnsets, Entwicklungen …
-// Kommen aus einer JSON-Datei (Original: src/nuzlocke/data/pt-original.json, erzeugt von tools/pokehub/gen-data-pt.mjs;
-// später zusätzlich aus der geladenen ROM). Kein Qt, kein melonDS → auch auf Android nutzbar.
+// Spieldaten eines Spiels: Typen, Attacken, Fähigkeiten, Pokémon mit Formen, Learnsets, Entwicklungen …
+// Kommen aus einer JSON-Datei (Original: src/nuzlocke/data/pt-original.json bzw. b2w2-original.json, erzeugt von
+// tools/pokehub/gen-data-*.mjs; Platin zusätzlich aus der geladenen ROM). Kein Qt, kein melonDS → auch auf Android.
 //
 // Nummern sind die Spiel-Nummern: species[392] = Panferno, moves[53] = Flammenwurf. Eintrag 0 ist jeweils leer.
-// Typ-Nummern: 0 Normal … 16 Unlicht, 17 = „???“ (nur Fluch). Werte-Reihenfolge: KP, Ang, Vert, SpAng, SpVert, Init.
+// Typ-Nummern: 0 Normal … 16 Unlicht; Platin zusätzlich 17 = „???“ (nur Fluch). Werte-Reihenfolge: KP, Ang, Vert,
+// SpAng, SpVert, Init.
 
 #pragma once
 
 #include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -72,6 +74,7 @@ struct BattleData
     std::vector<int> types;              // 1 oder 2 Typen
     std::array<int, 6> stats{};
     std::vector<int> abilities;          // 1 oder 2
+    int hiddenAbility = 0;               // versteckte Fähigkeit (ab Gen 5), 0 = keine
     int catchRate = 0;
     int baseExp = 0;
     std::array<int, 6> evYield{};
@@ -80,7 +83,7 @@ struct BattleData
     std::vector<int> eggGroups;
     int hatchCycles = 0;
     int friendship = 0;
-    std::vector<int> heldItems;
+    std::vector<int> heldItems;          // Gen 5: Platz 0/1/2 = 50 %/5 %/1 % (0 = keins); Platin: nur die vorhandenen
     int heightDm = 0;                    // Dezimeter
     int weightHg = 0;                    // Hektogramm
     Learnset learnset;
@@ -103,15 +106,19 @@ struct WildEncounter
     int location = 0;        // Index in GameData::locations
     std::string area;        // Teilbereich, z. B. „1F“ (oft leer)
     int table = -1;          // Begegnungstabelle im Spiel (ein Ort kann mehrere haben, z. B. Route 204 Süd/Nord)
-    std::string method;      // morning, day, night, surf, oldRod, goodRod, superRod, swarm, radar, dualSlot
+    // Platin: morning, day, night, surf, oldRod, goodRod, superRod, swarm, radar, dualSlot
+    // Gen 5: grass, darkGrass, shakingGrass, surf, surfRipple, superRod, superRodRipple
+    std::string method;
     int percent = -1;        // -1 = keine Angabe (Schwarm, Pokéradar, GBA-Slot)
     int minLevel = 0, maxLevel = 0;
+    std::string season;      // Gen 5: "" = ganzjährig, sonst spring, summer, autumn, winter
 };
 
 struct LocationInfo
 {
     std::string de, en;
     std::string type;        // route, city, town, place
+    std::vector<int> locs;   // Fangort-Nummern des Orts (Gen-5-Daten; Platin: leer)
 };
 
 struct SpeciesInfo : BattleData
@@ -199,10 +206,20 @@ class GameData
 {
 public:
     // Liest die JSON-Daten. Bei Fehler: nullptr und Beschreibung in *error.
-    static std::unique_ptr<GameData> fromJson(const std::string& json, std::string* error);
+    // variant: Edition, wenn eine Datei für zwei gilt (S2/W2: "black2" / "white2", Schlüssel aus games.h) – dann
+    // bleiben nur die wilden Pokémon dieser Edition, und gameName ist ihr Name. Leer = alles behalten.
+    static std::unique_ptr<GameData> fromJson(const std::string& json, std::string* error,
+                                              const std::string& variant = std::string());
 
-    std::string game;       // Spiel, für das die Daten gelten: "platinum" (siehe games.h)
-    std::string gameName;   // „Platin“
+    std::string game;       // Spiel, für das die Daten gelten: "platinum", "b2w2" (beide Editionen)
+    std::string gameName;   // „Platin“, „Weiß 2“
+    std::string variant;    // geladene Edition ("white2"), leer = keine Auswahl
+    int generation = 4;
+    // Ordner der Pokémon-Sprites bei PokeAPI (endet auf „/“; Weibchen in „female/“ darunter)
+    std::string spriteBase;
+    // Text für Entwicklungen an einem Ort („level_moss_rock“ → „Lv.-Up am Moosfelsen (Ewigenwald)“); fehlt einer,
+    // gilt der Platin-Text
+    std::map<std::string, std::string> evoPlaces;
 
     std::vector<TypeInfo> types;
     std::vector<std::vector<double>> typeChart;   // typeChart[Angriff][Verteidigung] = 0, 0.5, 1 oder 2

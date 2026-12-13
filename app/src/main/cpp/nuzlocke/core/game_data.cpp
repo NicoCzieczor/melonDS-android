@@ -36,6 +36,7 @@ void readBattleData(const json& j, BattleData& b)
     b.types = get<std::vector<int>>(j, "types");
     b.stats = six(j, "stats");
     b.abilities = get<std::vector<int>>(j, "abilities");
+    b.hiddenAbility = get<int>(j, "hidden");
     b.catchRate = get<int>(j, "catchRate");
     b.baseExp = get<int>(j, "baseExp");
     b.evYield = six(j, "evYield");
@@ -66,7 +67,7 @@ std::vector<NamePair> namePairs(const json& list)
 
 } // namespace
 
-std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::string* error)
+std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::string* error, const std::string& variant)
 {
     try
     {
@@ -77,6 +78,15 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
         auto d = std::make_unique<GameData>();
         d->game = get<std::string>(j, "game");
         d->gameName = get<std::string>(j, "gameName", d->game);
+        d->variant = variant;
+        if (auto v = j.find("variants"); v != j.end() && !variant.empty() && v->contains(variant))
+            d->gameName = v->at(variant).get<std::string>();
+        d->generation = get<int>(j, "generation", 4);
+        // Platin-Daten (vor S2/W2 erzeugt) nennen keinen Ordner
+        d->spriteBase = get<std::string>(j, "sprites",
+            "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-iv/platinum/");
+        if (auto e = j.find("evoPlaces"); e != j.end())
+            d->evoPlaces = e->get<std::map<std::string, std::string>>();
 
         for (const json& t : j.at("types"))
             d->types.push_back({get<std::string>(t, "key"), get<std::string>(t, "de"), get<std::string>(t, "en")});
@@ -134,7 +144,8 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
 
         if (auto l = j.find("locations"); l != j.end())
             for (const json& lj : *l)
-                d->locations.push_back({get<std::string>(lj, "de"), get<std::string>(lj, "en"), get<std::string>(lj, "type")});
+                d->locations.push_back({get<std::string>(lj, "de"), get<std::string>(lj, "en"), get<std::string>(lj, "type"),
+                                        get<std::vector<int>>(lj, "locs")});
 
         for (const json& s : j.at("species"))
         {
@@ -190,7 +201,12 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                 {
                     for (const json& wj : *w)
                     {
+                        // nur in einer Edition (S2/W2: "v") – die andere fällt weg, wenn eine gewählt ist
+                        const std::string v = get<std::string>(wj, "v");
+                        if (!variant.empty() && !v.empty() && v != variant)
+                            continue;
                         WildEncounter e;
+                        e.season = get<std::string>(wj, "s");
                         e.location = get<int>(wj, "l");
                         e.area = get<std::string>(wj, "a");
                         e.table = get<int>(wj, "t", -1);

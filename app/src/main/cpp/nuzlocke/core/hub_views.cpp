@@ -1675,6 +1675,10 @@ json speciesDetail(const GameData& d, int id, int form)
     for (int a : b.abilities)
         if (a > 0 && a < int(d.abilities.size()))
             abilities.push_back({{"name", d.abilities[size_t(a)].de}, {"desc", d.abilities[size_t(a)].descDe}});
+    // versteckte Fähigkeit (ab Gen 5: Traumwelt, versteckte Ecken in S2/W2)
+    if (const int a = b.hiddenAbility; a > 0 && a < int(d.abilities.size()))
+        abilities.push_back({{"name", d.abilities[size_t(a)].de + " (versteckt)"}, {"desc", d.abilities[size_t(a)].descDe},
+                             {"hidden", true}});
     out["abilities"] = std::move(abilities);
 
     // Steckbrief
@@ -1698,9 +1702,10 @@ json speciesDetail(const GameData& d, int id, int form)
             evs.push_back(std::to_string(b.evYield[size_t(i)]) + " " + STAT_NAMES[i]);
     out["evYield"] = join(evs, ", ");
     std::vector<std::string> held;
-    for (int it : b.heldItems)
-        if (it > 0 && it < int(d.items.size()))
-            held.push_back(d.items[size_t(it)].de);
+    static const char* HELD_CHANCE[3] = {" (50 %)", " (5 %)", " (1 %)"};   // Gen 5: feste Plätze; Platin kennt nur die Items
+    for (size_t i = 0; i < b.heldItems.size(); i++)
+        if (const int it = b.heldItems[i]; it > 0 && it < int(d.items.size()))
+            held.push_back(d.items[size_t(it)].de + (d.generation >= 5 && i < 3 ? HELD_CHANCE[i] : ""));
     out["heldItems"] = join(held, ", ");
 
     // Typ-Wirkung auf dieses Pokémon
@@ -1824,12 +1829,16 @@ json abilityOptions(const GameData& d, int species, int form)
     json out = json::array();
     if (!validSpecies(d, species))
         return out;
-    for (int a : formData(d.species[size_t(species)], form).abilities)
+    const BattleData& b = formData(d.species[size_t(species)], form);
+    std::vector<int> list = b.abilities;
+    if (b.hiddenAbility > 0 && std::find(list.begin(), list.end(), b.hiddenAbility) == list.end())
+        list.push_back(b.hiddenAbility);
+    for (int a : list)
         if (a > 0 && a < int(d.abilities.size()))
         {
             const AbilityInfo& ab = d.abilities[size_t(a)];
             const bool fx = abilityHasEffect(ab.key);
-            out.push_back({{"value", ab.key}, {"text", ab.de + (fx ? "" : " (ohne Wirkung)")},
+            out.push_back({{"value", ab.key}, {"text", ab.de + (a == b.hiddenAbility ? " (versteckt)" : "") + (fx ? "" : " (ohne Wirkung)")},
                            {"pinch", abilityPinchType(ab.key)}});
         }
     return out;

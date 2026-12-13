@@ -131,11 +131,16 @@ std::string describeEvolution(const GameData& d, const Evolution& e)
 {
     const std::string& m = e.method;
     const std::string item = itemName(d, e.item);
+    // Orte (Magnetfeld, Moos-/Eisfelsen) sind je Spiel anders – stehen in den Daten
+    if (auto it = d.evoPlaces.find(m); it != d.evoPlaces.end())
+        return it->second;
     if (m == "level") return level(e.level);
     if (m == "level_happiness") return "Zuneigung";
     if (m == "level_happiness_day") return "Zuneigung, tagsüber";
     if (m == "level_happiness_night") return "Zuneigung, nachts";
     if (m == "trade") return "Tausch";
+    if (m == "trade_with_species")
+        return "Tausch gegen " + (e.species > 0 && e.species < int(d.species.size()) ? d.species[e.species].de : std::string("?"));
     if (m == "trade_with_held_item") return "Tausch, trägt " + item;
     if (m == "use_item") return item;
     if (m == "level_atk_gt_def") return level(e.level) + ", Angriff > Vert.";
@@ -188,8 +193,15 @@ std::vector<EncounterPlace> encounterPlaces(const GameData& data, int species)
     static const std::map<std::string, std::string> LABEL = {
         {"surf", "Surfen"}, {"oldRod", "Angel"}, {"goodRod", "Profiangel"}, {"superRod", "Superangel"},
         {"swarm", "Schwarm"}, {"radar", "Pokéradar"}, {"dualSlot", "GBA-Slot"},
+        // Gen 5
+        {"darkGrass", "Dunkles Gras"}, {"shakingGrass", "Raschelndes Gras"}, {"surfRipple", "Surfen (Blasen)"},
+        {"superRodRipple", "Superangel (Blasen)"},
     };
-    static const std::vector<std::string> ORDER = {"grass", "surf", "oldRod", "goodRod", "superRod", "swarm", "radar", "dualSlot"};
+    static const std::vector<std::string> ORDER = {"grass", "darkGrass", "shakingGrass", "surf", "surfRipple", "oldRod",
+                                                   "goodRod", "superRod", "superRodRipple", "swarm", "radar", "dualSlot"};
+    static const std::map<std::string, std::string> SEASON = {
+        {"spring", "Frühling"}, {"summer", "Sommer"}, {"autumn", "Herbst"}, {"winter", "Winter"},
+    };
 
     // Ort+Teilbereich → (Methode, Tabelle) → Einträge (Reihenfolge der ersten Nennung behalten).
     // Je Tabelle eine eigene Zeile: Route 204 hat z. B. zwei Tabellen (Süd/Nord) mit eigenen Wahrscheinlichkeiten.
@@ -229,8 +241,11 @@ std::vector<EncounterPlace> encounterPlaces(const GameData& data, int species)
                 if (w->percent >= 0)
                 {
                     if (!detail.empty()) detail += " · ";
-                    if (method == "grass")
+                    // Tageszeit (Platin-Gras) bzw. Jahreszeit (Gen 5)
+                    if (w->method == "morning" || w->method == "day" || w->method == "night")
                         detail += (w->method == "morning" ? "morgens " : w->method == "day" ? "tags " : "nachts ");
+                    if (auto s = SEASON.find(w->season); s != SEASON.end())
+                        detail += s->second + " ";
                     detail += std::to_string(w->percent) + " %";
                 }
             }

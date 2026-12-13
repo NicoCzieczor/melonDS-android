@@ -11,9 +11,12 @@ namespace nuzlocke {
 
 struct GameId
 {
-    std::string key;       // "platinum", "heartgold" … (leer = kein bekanntes Pokémon-Spiel)
-    std::string nameDe;    // „Platin“, „HeartGold“ …
+    std::string key;       // "platinum", "white2" … (leer = kein bekanntes Pokémon-Spiel)
+    std::string nameDe;    // „Platin“, „Weiß 2“ …
     int generation = 0;
+    // Originaldaten für die Nachschlage-Seiten („pt-original.json“, „b2w2-original.json“ für beide Editionen; mit
+    // GameData::fromJson(…, key) laden), leer = (noch) keine
+    std::string dataFile;
 };
 
 GameId identifyGame(const std::string& gameCode);
