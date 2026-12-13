@@ -1,6 +1,6 @@
-**Neu in 0.8.1 – eigenes Symbol**
+**Neu in 0.8.2 – neues Symbol**
 
-- PokéHub Emu hat jetzt ein eigenes App-Symbol (Fenster mit Pokéball) statt der Melone von melonDS. Sonst ändert sich nichts.
+- Neues App-Symbol: eine leuchtende Spielkarte mit Pokéball (das von 0.8.1 sah zu sehr nach Instagram aus). Sonst ändert sich nichts.
 
 **Neu in 0.8.0 – Begegnungen**
 
