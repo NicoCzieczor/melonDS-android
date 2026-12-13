@@ -2,6 +2,7 @@
 
 #include "nuzlocke/core/run_state.h"
 #include "nuzlocke/core/game_data.h"
+#include "nuzlocke/core/encounters.h"
 
 #include <cctype>
 #include <cstdio>
@@ -226,6 +227,8 @@ std::string runToJson(const RunState& r)
             j["linkPartner"] = m.linkPartner;
         if (!m.linkSpared.empty())
             j["linkSpared"] = m.linkSpared;
+        if (!m.wrongEvo.empty())
+            j["wrongEvo"] = m.wrongEvo;
         mons[id] = j;
     }
     json last = json::array();
@@ -291,6 +294,7 @@ bool runFromJson(const std::string& text, RunState& r, std::string* error)
             rm.missingSince = m.value("missingSince", -1LL);
             rm.linkPartner = m.value("linkPartner", std::string());
             rm.linkSpared = m.value("linkSpared", std::string());
+            rm.wrongEvo = m.value("wrongEvo", std::string());
             r.mons[rm.id] = rm;
         }
         if (j.contains("encounters") && j["encounters"].is_array())
@@ -403,9 +407,10 @@ void RunTracker::openRun(const RunSnapshot& snap, int64_t nowMs, std::vector<Run
     add(out, e);
 }
 
-std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t nowMs)
+std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t nowMs, const GameData* data)
 {
     std::vector<RunLogEntry> out;
+    std::vector<RunEvent> evolved;   // falsch entwickelt? – erst prüfen, wenn alle Arten auf dem neuen Stand sind
     const bool same = have && run.game == snap.game && run.tid == snap.tid && run.sid == snap.sid && run.name == snap.name;
     if (!same)
     {
@@ -510,6 +515,7 @@ std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t now
                 RunLogEntry e = entry("evolve", m, nowMs);
                 e.from = ev.from;
                 add(out, e);
+                evolved.push_back(ev);
                 break;
             }
             case EventType::Level:
@@ -545,6 +551,28 @@ std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t now
         rm.species = m.species;
         rm.nick = m.nick;
         rm.level = m.level;
+    }
+    // Falsch entwickelt (in eine gesperrte Art) → sofort tot, wie ein K.O. (Nico 13.12.2026)
+    for (const RunEvent& ev : evolved)
+    {
+        auto it = data ? run.mons.find(ev.mon.id) : run.mons.end();
+        if (it == run.mons.end() || it->second.fate != MonFate::Alive)
+            continue;
+        const std::string why = wrongEvolution(*data, run, ev.mon.id, ev.from, ev.mon.species);
+        if (why.empty())
+            continue;
+        RunMon& rm = it->second;
+        rm.fate = MonFate::Dead;
+        rm.deathMs = nowMs;
+        rm.deathPlayTime = snap.time;
+        rm.deathLevel = ev.mon.level;
+        rm.deathSpecies = ev.mon.species;
+        rm.deathMap = snap.map;
+        rm.wrongEvo = why;
+        RunLogEntry e = entry("death", ev.mon, nowMs);
+        e.from = 3;
+        e.map = snap.map;
+        add(out, e);
     }
     if (!rewind)
         checkGone(snap.time, nowMs, out);
@@ -603,6 +631,7 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs, int from)
     if (from == 0 && !rm.linkPartner.empty())
         rm.linkSpared = rm.linkPartner;   // von Hand: der Spieler will es lebendig – derselbe Partner tötet es nicht nochmal
     rm.linkPartner.clear();
+    rm.wrongEvo.clear();
     RunLogEntry e;
     e.ms = nowMs;
     e.playTime = run.playTime;
@@ -706,7 +735,8 @@ std::string describeEntry(const RunLogEntry& e, const GameData& d)
     {
         const NamePair* at = d.mapLocation(e.map);
         return "Tod: " + name + lv + (at ? " auf " + at->de : "")
-             + (e.from == 1 ? " – von Hand markiert" : e.from == 2 ? " – Soul Link (Partner gestorben)" : "");
+             + (e.from == 1 ? " – von Hand markiert" : e.from == 2 ? " – Soul Link (Partner gestorben)"
+                : e.from == 3 ? " – falsch entwickelt (gesperrte Art)" : "");
     }
     if (e.type == "revive") return "Tod zurückgenommen: " + name + (e.from == 2 ? " – Soul Link (Partner lebt wieder)" : e.from == 3 ? " – vom Partner im Duo" : "");
     if (e.type == "hatch") return "Geschlüpft: " + species(e.species);

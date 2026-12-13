@@ -49,6 +49,7 @@ struct RunMon
     long long missingSince = -1;        // Spielzeit, seit der es fehlt (-1 = da); erst nach GONE_AFTER gilt es als weg
     std::string linkPartner;            // tot durch Soul Link: Schlüssel des Partners, der gestorben ist ("" = eigener Tod)
     std::string linkSpared;             // Soul-Link-Tod von Hand zurückgenommen: wegen dieses Partners nicht noch einmal
+    std::string wrongEvo;               // tot, weil falsch entwickelt: Grund der Sperre der neuen Art („Dupe: Kapoera“)
 };
 
 // Ein Protokoll-Eintrag (auch eine Zeile in …events.jsonl)
@@ -62,7 +63,8 @@ struct RunLogEntry
     std::string nick;
     int level = 0;
     int from = 0;                       // evolve: alte Art; level: altes Level; start: Anzahl Pokémon; gone: 1 = war tot;
-                                        // death: 1 = von Hand markiert, 2 = Soul Link (Partner gestorben);
+                                        // death: 1 = von Hand markiert, 2 = Soul Link (Partner gestorben),
+                                        //        3 = falsch entwickelt (in eine gesperrte Art, encounters.h);
                                         // revive: 2 = Soul Link (Partner lebt wieder), 3 = vom Partner im Duo
     int met = 0, metLevel = 0, ball = 0;   // Fang/Geschenk/Ei: Ort, Level, Ball; hatch: Ort
     int bit = -1;                       // badge: Orden-Nr. im Spiel (0 Kohle … 7 Leucht, pret badges.txt)
@@ -118,7 +120,9 @@ public:
     void setStorageDir(const std::string& dir) { storage = dir; }
 
     // Neuer bestätigter Stand → neue Protokoll-Einträge. Anderer Trainer → dessen Run laden (oder neu anlegen).
-    std::vector<RunLogEntry> update(const RunSnapshot& snap, int64_t nowMs);
+    // Mit Spieldaten: Entwickelt sich ein Pokémon in eine gesperrte Art, ist es sofort tot (Eintrag „death“, from 3,
+    // Nico 13.12.2026 – wie ein K.O. von Hand zurücknehmbar). Ohne Daten (Tests) wird das nicht geprüft.
+    std::vector<RunLogEntry> update(const RunSnapshot& snap, int64_t nowMs, const GameData* data = nullptr);
     // Spielzeit läuft, ohne dass sich etwas geändert hat (fehlende Pokémon gelten nach GONE_AFTER als weg)
     std::vector<RunLogEntry> tick(long long playTime, int64_t nowMs);
     // Tod zurücknehmen → Eintrag „revive“ mit from. false = unbekannt oder nicht tot. from 0 = von Hand (bei einem

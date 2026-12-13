@@ -422,6 +422,23 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     return ev;
 }
 
+std::string wrongEvolution(const GameData& d, const RunState& run, const std::string& id, int from, int to)
+{
+    // Nur was die Auswertung braucht (Pokémon + Begegnungen), ohne das Pokémon selbst
+    RunState others;
+    others.mons = run.mons;
+    others.mons.erase(id);
+    others.encounters = run.encounters;
+    const EncounterEval ev = evaluateEncounters(d, others);
+    const auto target = ev.blocked.find(to);
+    if (target == ev.blocked.end())
+        return "";
+    const auto before = ev.blocked.find(from);
+    if (before != ev.blocked.end() && before->second == target->second)
+        return "";
+    return target->second;
+}
+
 std::string blockKind(const std::string& why)
 {
     std::string w = why;

@@ -506,7 +506,8 @@ json runLog(const GameData& d, const RunState* run)
             else if (type == "evolve") sub.push_back("aus " + speciesName(d, e.from) + " · Lv " + std::to_string(e.level));
             else if (type == "death")
             {
-                sub.push_back("Lv " + std::to_string(e.level) + (e.from == 1 ? " · von Hand markiert" : e.from == 2 ? " · Soul Link" : ""));
+                sub.push_back("Lv " + std::to_string(e.level) + (e.from == 1 ? " · von Hand markiert" : e.from == 2 ? " · Soul Link"
+                                                                 : e.from == 3 ? " · falsch entwickelt" : ""));
                 if (const std::string at = mapName(d, e.map); !at.empty()) sub.push_back(at);
             }
             else if (type == "revive") sub.push_back(e.from == 2 ? "Tod zurückgenommen · Soul Link"
@@ -530,7 +531,7 @@ json runSummary(const GameData& d, const RunState* run, const SaveContents* live
         for (const auto& [id, m] : run->mons)
             if (m.fate == MonFate::Dead)
                 dead[id] = {{"level", m.deathLevel}, {"time", playTimeText(m.deathPlayTime)}, {"soulLink", !m.linkPartner.empty()},
-                            {"place", mapName(d, m.deathMap)}};
+                            {"place", mapName(d, m.deathMap)}, {"wrongEvo", m.wrongEvo}};
     out["dead"] = dead;
 
     // Nächster Level-Cap: erster Cap-Kampf ab dem nächsten Story-Kampf (gleiche Logik wie die Run-Seite; die Story-Marker

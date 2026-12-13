@@ -1,3 +1,7 @@
+**Neu in 0.8.3 – falsch entwickelt**
+
+- Entwickelt sich ein Pokémon in eine gesperrte Art (z. B. Evoli zu einem Flamara, das du schon hast, oder zu der Entwicklung, die das Glücksrad gesperrt hat), gilt es sofort als tot – im Soul Link stirbt der Partner mit. In der Team-Schublade steht der Grund, „Zurücknehmen“ geht wie beim K.O.
+
 **Neu in 0.8.2 – neues Symbol**
 
 - Neues App-Symbol: eine leuchtende Spielkarte mit Pokéball (das von 0.8.1 sah zu sehr nach Instagram aus). Sonst ändert sich nichts.

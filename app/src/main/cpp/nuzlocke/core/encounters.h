@@ -97,6 +97,13 @@ struct EncounterEval
 };
 EncounterEval evaluateEncounters(const GameData& d, const RunState& run);
 
+// „Falsch entwickelt“ (CLAUDE.md 10.1, Nico 13.12.2026: direkt tot, von Hand zurücknehmbar wie ein K.O.): Hat sich das
+// Pokémon `id` von `from` in eine gesperrte Art `to` entwickelt (Rabauz → schon benutztes Kapoera, Evoli → Flamara,
+// das man schon hat)? Gerechnet wird ohne dieses Pokémon. Ist die alte Art aus demselben Grund gesperrt, zählt es nicht
+// (ein beim Erhalten freies Ei/Geschenk aus einer toten Familie darf sich weiter entwickeln).
+// Rückgabe: Grund der Sperre („Dupe: Kapoera“, „Glücksrad (Tod: Evoli)“ …), "" = in Ordnung.
+std::string wrongEvolution(const GameData& d, const RunState& run, const std::string& id, int from, int to);
+
 // Art einer Sperre aus ihrem Grund (die Gründe macht evaluateEncounters, auch beim Partner): "missed" (verpasst),
 // "dead" (Tod), "wheel" (Evoli-Glücksrad), "dupe" (gefangen/genommen). Ein Partner-Grund „bei Kai: …“ zählt nach
 // dem Teil hinter dem Doppelpunkt.

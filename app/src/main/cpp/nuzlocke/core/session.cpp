@@ -154,7 +154,7 @@ void Session::trackRun()
     {
         // Neuer bestätigter Stand (oder der erste, seit die Spielzeit läuft) → Abzug → Ereignisse (≈ 0,3 ms)
         trackedSave = save;
-        entries = tracker.update(makeSnapshot(readSaveBlocks(*data, save->general.data(), save->storage.data())), now);
+        entries = tracker.update(makeSnapshot(readSaveBlocks(*data, save->general.data(), save->storage.data())), now, data.get());
     }
     else if (save && st.playTime >= 0)
         entries = tracker.tick(st.playTime, now);   // fehlende Pokémon gelten nach 30 s Spielzeit als weg

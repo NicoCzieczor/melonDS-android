@@ -717,10 +717,15 @@ private fun ColumnScope.DetailSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (death.bool("soulLink")) "☠ Tot · Soul Link" else "☠ Tot") }
+                            // Falsch entwickelt (in eine gesperrte Art): Grund dazu (Nico 13.12.2026: direkt tot)
+                            val wrongEvo = death.str("wrongEvo")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                append(if (death.bool("soulLink")) "☠ Tot · Soul Link" else if (wrongEvo.isNotEmpty()) "☠ Tot · falsch entwickelt" else "☠ Tot")
+                            }
                             append(" – gestorben mit Lv " + death.int("level"))
                             if (death.str("place").isNotEmpty()) append(" auf " + death.str("place"))
                             append(" (Spielzeit " + death.str("time") + ")")
+                            if (wrongEvo.isNotEmpty()) append("\nNeue Art gesperrt – $wrongEvo")
                         },
                         fontSize = 13.sp,
                         color = c.text,
@@ -734,6 +739,7 @@ private fun ColumnScope.DetailSheet(
                     text = m.str("nick") + " gilt dann wieder als lebendig. " +
                         if (death.bool("soulLink")) "Es ist im Soul Link mit seinem Partner gestorben – zurückgenommen bleibt es am " +
                             "Leben, auch wenn der Partner tot bleibt."
+                        else if (death.str("wrongEvo").isNotEmpty()) "Nur machen, wenn die Entwicklung nicht zählen soll."
                         else "Nur machen, wenn der K.O. nicht zählen soll.",
                     fontSize = 14.sp,
                     color = c.text,
