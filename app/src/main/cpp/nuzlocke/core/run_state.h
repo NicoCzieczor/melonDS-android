@@ -50,6 +50,7 @@ struct RunMon
     std::string linkPartner;            // tot durch Soul Link: Schlüssel des Partners, der gestorben ist ("" = eigener Tod)
     std::string linkSpared;             // Soul-Link-Tod von Hand zurückgenommen: wegen dieses Partners nicht noch einmal
     std::string wrongEvo;               // tot, weil falsch entwickelt: Grund der Sperre der neuen Art („Dupe: Kapoera“)
+    std::string wrongEvoText;           // … als Satz zum Nachlesen (WrongEvolution::text, beim Tod festgehalten)
 };
 
 // Ein Protokoll-Eintrag (auch eine Zeile in …events.jsonl)
@@ -71,6 +72,7 @@ struct RunLogEntry
     int badges = 0;                     // Anzahl Orden zu dem Zeitpunkt
     int map = -1;                       // Karte, auf der der Spieler stand (GameData::maps), -1 = unbekannt;
                                         // gesetzt bei Ereignissen aus dem Spiel (nicht von Hand / Soul Link)
+    std::string note;                   // Erklärung zum Nachlesen (death from 3: warum falsch entwickelt)
 };
 
 // Ein Kampf gegen wilde Pokémon (für die Erstbegegnung je Ort, CLAUDE.md 10.1 – ausgewertet in encounters.h).

@@ -114,6 +114,7 @@ json entryJson(const RunLogEntry& e)
     if (e.ball) j["ball"] = e.ball;
     if (e.bit >= 0) j["bit"] = e.bit;
     if (e.map >= 0) j["map"] = e.map;
+    if (!e.note.empty()) j["note"] = e.note;
     j["badges"] = e.badges;
     return j;
 }
@@ -165,6 +166,7 @@ RunLogEntry entryFrom(const json& j)
     e.bit = j.value("bit", -1);
     e.badges = j.value("badges", 0);
     e.map = j.value("map", -1);
+    e.note = j.value("note", "");
     return e;
 }
 
@@ -229,6 +231,8 @@ std::string runToJson(const RunState& r)
             j["linkSpared"] = m.linkSpared;
         if (!m.wrongEvo.empty())
             j["wrongEvo"] = m.wrongEvo;
+        if (!m.wrongEvoText.empty())
+            j["wrongEvoText"] = m.wrongEvoText;
         mons[id] = j;
     }
     json last = json::array();
@@ -295,6 +299,7 @@ bool runFromJson(const std::string& text, RunState& r, std::string* error)
             rm.linkPartner = m.value("linkPartner", std::string());
             rm.linkSpared = m.value("linkSpared", std::string());
             rm.wrongEvo = m.value("wrongEvo", std::string());
+            rm.wrongEvoText = m.value("wrongEvoText", std::string());
             r.mons[rm.id] = rm;
         }
         if (j.contains("encounters") && j["encounters"].is_array())
@@ -558,8 +563,8 @@ std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t now
         auto it = data ? run.mons.find(ev.mon.id) : run.mons.end();
         if (it == run.mons.end() || it->second.fate != MonFate::Alive)
             continue;
-        const std::string why = wrongEvolution(*data, run, ev.mon.id, ev.from, ev.mon.species);
-        if (why.empty())
+        const WrongEvolution wrong = wrongEvolution(*data, run, ev.mon.id, ev.from, ev.mon.species);
+        if (wrong.why.empty())
             continue;
         RunMon& rm = it->second;
         rm.fate = MonFate::Dead;
@@ -568,10 +573,12 @@ std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t now
         rm.deathLevel = ev.mon.level;
         rm.deathSpecies = ev.mon.species;
         rm.deathMap = snap.map;
-        rm.wrongEvo = why;
+        rm.wrongEvo = wrong.why;
+        rm.wrongEvoText = wrong.text;
         RunLogEntry e = entry("death", ev.mon, nowMs);
         e.from = 3;
         e.map = snap.map;
+        e.note = wrong.text;
         add(out, e);
     }
     if (!rewind)
@@ -632,6 +639,7 @@ bool RunTracker::revive(const std::string& id, int64_t nowMs, int from)
         rm.linkSpared = rm.linkPartner;   // von Hand: der Spieler will es lebendig – derselbe Partner tötet es nicht nochmal
     rm.linkPartner.clear();
     rm.wrongEvo.clear();
+    rm.wrongEvoText.clear();
     RunLogEntry e;
     e.ms = nowMs;
     e.playTime = run.playTime;
@@ -736,7 +744,7 @@ std::string describeEntry(const RunLogEntry& e, const GameData& d)
         const NamePair* at = d.mapLocation(e.map);
         return "Tod: " + name + lv + (at ? " auf " + at->de : "")
              + (e.from == 1 ? " – von Hand markiert" : e.from == 2 ? " – Soul Link (Partner gestorben)"
-                : e.from == 3 ? " – falsch entwickelt (gesperrte Art)" : "");
+                : e.from == 3 ? (e.note.empty() ? " – falsch entwickelt (gesperrte Art)" : " – falsch entwickelt: " + e.note) : "");
     }
     if (e.type == "revive") return "Tod zurückgenommen: " + name + (e.from == 2 ? " – Soul Link (Partner lebt wieder)" : e.from == 3 ? " – vom Partner im Duo" : "");
     if (e.type == "hatch") return "Geschlüpft: " + species(e.species);

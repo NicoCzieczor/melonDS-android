@@ -189,17 +189,24 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     {
         std::string allGone;                    // ganze Familie weg (Grund)
         int allGoneRep = 0;                     // … wegen dieser Art (verpasst / gestorben als)
+        std::string allGoneBy;                  // … wegen dieses Pokémon (eigenes oder Gegner einer Begegnung)
         std::string stemGone;                   // verzweigt: Stamm + Zwischenstufen weg (Grund)
         int stemGoneRep = 0;
+        std::string stemGoneBy;
         std::set<int> endsTaken;                // verzweigt nach stemGone: genommene Endstufen
+        std::map<int, std::string> endsTakenBy; // … von diesem Pokémon (das erste)
         std::map<int, std::string> endGone;     // Evoli: einzelne Entwicklungen weg (Grund)
+        std::map<int, std::string> endGoneBy;
     };
     std::map<const Family*, FamState> st;
 
-    // Gesperrt zur Zeit t? "" = frei. rep (darf nullptr sein) = Vertreter der Sperre (BlockGroup)
-    std::function<std::string(int, long long, int*)> blockedRep = [&](int s, long long t, int* rep) -> std::string {
+    // Gesperrt zur Zeit t? "" = frei. rep (darf nullptr sein) = Vertreter der Sperre (BlockGroup), by (darf nullptr sein)
+    // = Schlüssel des Pokémon, das die Sperre auslöst ("" = keins, z. B. „Alle Entwicklungen benutzt“)
+    std::function<std::string(int, long long, int*, std::string*)> blockedRep = [&](int s, long long t, int* rep, std::string* by) -> std::string {
         int dummy = 0;
         int& r = rep ? *rep : dummy;
+        std::string dummyBy;
+        std::string& b = by ? *by : dummyBy;
         const Family* f = fams.of(s);
         if (!f)
             return "";
@@ -207,6 +214,7 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         if (!fs.allGone.empty())
         {
             r = fs.allGoneRep;
+            b = fs.allGoneBy;
             return fs.allGone;
         }
         if (f->eevee)
@@ -215,14 +223,20 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             {
                 r = s;
                 if (auto it = fs.endGone.find(s); it != fs.endGone.end())
+                {
+                    b = fs.endGoneBy[s];
                     return it->second;
+                }
                 for (const auto& [id, m] : run.mons)
                     if (m.species == s && ownedAt(m, t))
+                    {
+                        b = m.id;
                         return "Dupe: " + monName(m);
+                    }
                 return "";
             }
             for (int e : f->ends)
-                if (blockedRep(e, t, nullptr).empty())
+                if (blockedRep(e, t, nullptr, nullptr).empty())
                     return "";
             r = EEVEE;
             return "Alle Entwicklungen benutzt";
@@ -234,6 +248,7 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             if (!f->isEnd(s))
             {
                 r = fs.stemGoneRep;
+                b = fs.stemGoneBy;
                 return fs.stemGone;
             }
             // Genommene Endstufe und die dadurch gesperrten anderen: eine Sperre (gleicher Grund, gleicher Vertreter)
@@ -242,6 +257,7 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
                 r = fs.endsTaken.count(s) ? s : *fs.endsTaken.begin();
                 if (fs.endsTaken.size() + 1 >= f->ends.size())
                     r = *fs.endsTaken.begin();
+                b = fs.endsTakenBy[r];
                 return "Endstufe genommen: " + speciesName(d, r);
             }
             return "";
@@ -250,11 +266,12 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             if (fams.of(m.species) == f && ownedAt(m, t))
             {
                 r = m.species;   // die Art, die das eigene Pokémon gerade hat
+                b = m.id;
                 return "Dupe: " + monName(m);
             }
         return "";
     };
-    auto blockedAt = [&](int s, long long t) { return blockedRep(s, t, nullptr); };
+    auto blockedAt = [&](int s, long long t) { return blockedRep(s, t, nullptr, nullptr); };
     // Evoli tot/verpasst → Glücksrad unter den offenen Entwicklungen (fest aus dem Schlüssel)
     auto spinWheel = [&](const Family* f, const std::string& key, const std::string& why, long long t) {
         std::vector<int> open;
@@ -265,6 +282,7 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             return;
         const int pick = open[fnv(key) % open.size()];
         st[f].endGone[pick] = "Glücksrad (" + why + ")";
+        st[f].endGoneBy[pick] = key;
         ev.wheel[pick] = why;
     };
     // Familie wegen Tod oder verpasster Erstbegegnung sperren
@@ -278,7 +296,10 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             if (s == EEVEE)
                 spinWheel(f, key, why, t);
             else if (!fs.endGone.count(s))
+            {
                 fs.endGone[s] = why;
+                fs.endGoneBy[s] = key;
+            }
         }
         else if (f->branched && !f->isEnd(s))
         {
@@ -286,12 +307,14 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             {
                 fs.stemGone = why;
                 fs.stemGoneRep = s;
+                fs.stemGoneBy = key;
             }
         }
         else if (fs.allGone.empty())
         {
             fs.allGone = why;
             fs.allGoneRep = s;
+            fs.allGoneBy = key;
         }
     };
 
@@ -351,8 +374,9 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             // Erhalten: verzweigte Familie nach dem Verlust des Stamms → eine Endstufe ist genommen
             const RunMon& m = *sp.mon;
             const Family* f = fams.of(m.species);
-            if (f && f->branched && !f->eevee && f->isEnd(m.species) && !exempt(m) && !st[f].stemGone.empty())
-                st[f].endsTaken.insert(m.species);
+            if (f && f->branched && !f->eevee && f->isEnd(m.species) && !exempt(m) && !st[f].stemGone.empty()
+                && st[f].endsTaken.insert(m.species).second)
+                st[f].endsTakenBy[m.species] = m.id;
             continue;
         }
         const RunEncounter& e = run.encounters[size_t(sp.enc)];
@@ -401,9 +425,12 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     for (int s = 1; s <= d.speciesCount(); s++)
     {
         int r = 0;
-        std::string b = blockedRep(s, END, &r);
+        std::string by;
+        std::string b = blockedRep(s, END, &r, &by);
         if (b.empty())
             continue;
+        if (!by.empty())
+            ev.blockedBy[s] = by;
         BlockGroup& g = byRep[{r ? r : s, b}];
         g.rep = r ? r : s;
         g.why = b;
@@ -422,7 +449,7 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     return ev;
 }
 
-std::string wrongEvolution(const GameData& d, const RunState& run, const std::string& id, int from, int to)
+WrongEvolution wrongEvolution(const GameData& d, const RunState& run, const std::string& id, int from, int to)
 {
     // Nur was die Auswertung braucht (Pokémon + Begegnungen), ohne das Pokémon selbst
     RunState others;
@@ -432,11 +459,67 @@ std::string wrongEvolution(const GameData& d, const RunState& run, const std::st
     const EncounterEval ev = evaluateEncounters(d, others);
     const auto target = ev.blocked.find(to);
     if (target == ev.blocked.end())
-        return "";
+        return {};
     const auto before = ev.blocked.find(from);
     if (before != ev.blocked.end() && before->second == target->second)
+        return {};
+
+    WrongEvolution out;
+    out.why = target->second;
+    const auto byIt = ev.blockedBy.find(to);
+    const std::string by = byIt == ev.blockedBy.end() ? std::string() : byIt->second;
+    auto place = [&](int loc) { const NamePair* n = d.metLocation(loc); return n ? n->de : std::string(); };
+    // Eigenes Pokémon: „Kapoera „KICKY“ (gefangen auf Route 207)“ – Art beim Tod, sonst die jetzige
+    auto own = [&](const RunMon& m, bool dead) {
+        std::string t = speciesName(d, dead && m.deathSpecies > 0 ? m.deathSpecies : m.species);
+        if (!m.nick.empty())
+            t += " „" + m.nick + "“";
+        std::string where;
+        if (m.origin == MonOrigin::Starter) where = "dein Starter";
+        else if (m.origin == MonOrigin::Egg || m.eggMet) where = "aus einem Ei";
+        else if (m.origin == MonOrigin::Gift) where = m.met ? "erhalten in " + place(m.met) : "Geschenk";
+        else if (m.met) where = "gefangen auf " + place(m.met);
+        return where.empty() ? t : t + " (" + where + ")";
+    };
+    // Gegner einer Begegnung (verpasste Erstbegegnung): „Erstbegegnung Evoli auf Route 208 verpasst“
+    auto missed = [&](const std::string& key) -> std::string {
+        for (const RunEncounter& e : run.encounters)
+            for (const RunEncounter::Foe& f : e.foes)
+                if (f.id == key)
+                {
+                    const std::string at = place(e.loc);
+                    return "Erstbegegnung " + speciesName(d, f.species) + (at.empty() ? "" : " auf " + at) + " verpasst";
+                }
         return "";
-    return target->second;
+    };
+    // Grund in Worten; inner = Grund ohne „Glücksrad (…)“
+    auto explain = [&](const std::string& why) -> std::string {
+        const auto m = others.mons.find(by);
+        const bool isOwn = m != others.mons.end();
+        if (why.rfind("Endstufe genommen", 0) == 0)
+            return isOwn ? "Endstufe schon genommen: " + own(m->second, false) + "." : why + ".";
+        if (why.rfind("Dupe", 0) == 0)
+            return isOwn ? "Dupe – du hast schon " + own(m->second, false) + "." : why + ".";
+        if (why.rfind("Tod", 0) == 0)
+            return isOwn ? "Gesperrt, weil " + own(m->second, true) + " gestorben ist." : why + ".";
+        if (why.rfind("Verpasst", 0) == 0)
+        {
+            const std::string t = missed(by);
+            return t.empty() ? why + "." : "Gesperrt: " + t + ".";
+        }
+        if (why.rfind("Glücksrad", 0) == 0)
+        {
+            // „Glücksrad (Tod: Evoli)“ / „Glücksrad (Verpasst auf Route 208)“
+            std::string after;
+            if (isOwn) after = own(m->second, true) + " ist gestorben";
+            else after = missed(by);
+            return "Vom Glücksrad gesperrt" + (after.empty() ? " (" + why + ")" : " – " + after) + ".";
+        }
+        return why + ".";
+    };
+    out.text = speciesName(d, from) + " hat sich zu " + speciesName(d, to) + " entwickelt – " + speciesName(d, to)
+             + " war schon gesperrt. " + explain(out.why);
+    return out;
 }
 
 std::string blockKind(const std::string& why)

@@ -55,10 +55,11 @@ std::array<bool, 8> badgesNow(const SaveContents* live, const RunState* run);
 // Story-Kämpfe geschafft: aus dem Live-Stand (Marker), sonst nur über die Orden aus dem Run
 std::vector<bool> fightsDoneNow(const GameData& d, const SaveContents* live, const RunState* run);
 
-// Protokoll für „Verlauf“ (älteste zuerst): [{ type, name, sub, species, time, chapter, badge }]. Dazu (Phase 8)
+// Protokoll für „Verlauf“ (älteste zuerst): [{ type, name, sub, detail (Erklärung, z. B. falsch entwickelt; fehlt
+// meist), species, time, chapter, badge }]. Dazu (Phase 8)
 // verpasste Erstbegegnungen als type „missed“ an ihrer Stelle in der Zeit; gefangene haben „Erstbegegnung“ im sub.
 json runLog(const GameData& d, const RunState* run);
-// Für die Team-Seite: { dead: { Schlüssel: { level, time, soulLink, place (Sterbeort, "" = unbekannt), wrongEvo (falsch entwickelt: Grund der Sperre, "" = nein) } }, cap: { level, name, final, over: [{ nick, level }] } }
+// Für die Team-Seite: { dead: { Schlüssel: { level, time, soulLink, place (Sterbeort, "" = unbekannt), wrongEvo (falsch entwickelt: Grund der Sperre, "" = nein), wrongEvoText (dasselbe als Satz) } }, cap: { level, name, final, over: [{ nick, level }] } }
 json runSummary(const GameData& d, const RunState* run, const SaveContents* live);
 // Run-Seite: { hasRun, next, doneCount, capLevel, fights: [{ cls, kind, name, place, ace, cap, badge, done }],
 //   badges: [{ bit, earned }], caught, dead, gone, graves: [{ species, name, level, place (Begegnung), time,

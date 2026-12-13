@@ -91,6 +91,8 @@ struct EncounterEval
 {
     std::vector<RouteResult> routes;          // je GameData::routes
     std::map<int, std::string> blocked;       // Art → Grund („Dupe: Bidiza“, „Verpasst auf Route 203“, „Tod: Kirlia“, „Glücksrad“)
+    std::map<int, std::string> blockedBy;     // Art → Schlüssel des Pokémon, das die Sperre auslöst (eigenes Pokémon oder
+                                              // Gegner einer Begegnung in RunState::encounters); fehlt = keins
     std::map<int, std::string> wheel;         // Evoli-Glücksrad: gesperrte Entwicklung → wodurch („Evoli tot“)
     std::vector<BlockGroup> groups;           // dieselben Sperren zusammengefasst (sortiert: verpasst, tot, Glücksrad,
                                               // Dupe, dann Vertreter)
@@ -101,8 +103,15 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run);
 // Pokémon `id` von `from` in eine gesperrte Art `to` entwickelt (Rabauz → schon benutztes Kapoera, Evoli → Flamara,
 // das man schon hat)? Gerechnet wird ohne dieses Pokémon. Ist die alte Art aus demselben Grund gesperrt, zählt es nicht
 // (ein beim Erhalten freies Ei/Geschenk aus einer toten Familie darf sich weiter entwickeln).
-// Rückgabe: Grund der Sperre („Dupe: Kapoera“, „Glücksrad (Tod: Evoli)“ …), "" = in Ordnung.
-std::string wrongEvolution(const GameData& d, const RunState& run, const std::string& id, int from, int to);
+struct WrongEvolution
+{
+    std::string why;             // Grund der Sperre („Dupe: Kapoera“, „Glücksrad (Tod: Evoli)“ …), "" = in Ordnung
+    // Erklärung zum Nachlesen (Nico 13.12.: „20 Stunden später weiß ich doch nicht mehr, was los war“), beim Tod
+    // festgehalten: „Rabauz hat sich zu Kapoera entwickelt – Kapoera war schon gesperrt. Endstufe schon genommen:
+    // Kapoera „KICKY“ (gefangen auf Route 207).“
+    std::string text;
+};
+WrongEvolution wrongEvolution(const GameData& d, const RunState& run, const std::string& id, int from, int to);
 
 // Art einer Sperre aus ihrem Grund (die Gründe macht evaluateEncounters, auch beim Partner): "missed" (verpasst),
 // "dead" (Tod), "wheel" (Evoli-Glücksrad), "dupe" (gefangen/genommen). Ein Partner-Grund „bei Kai: …“ zählt nach

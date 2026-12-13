@@ -516,6 +516,8 @@ json runLog(const GameData& d, const RunState* run)
             else if (type == "gone") sub.push_back(e.from == 1 ? std::string("war tot – freigelassen") : "Lv " + std::to_string(e.level));
         }
         m["sub"] = join(sub, " · ");
+        if (!e.note.empty())
+            m["detail"] = e.note;   // Erklärung (falsch entwickelt), eigene Zeile unter sub
         out.push_back(std::move(m));
     }
     while (nextMissed < missed.size())
@@ -531,7 +533,7 @@ json runSummary(const GameData& d, const RunState* run, const SaveContents* live
         for (const auto& [id, m] : run->mons)
             if (m.fate == MonFate::Dead)
                 dead[id] = {{"level", m.deathLevel}, {"time", playTimeText(m.deathPlayTime)}, {"soulLink", !m.linkPartner.empty()},
-                            {"place", mapName(d, m.deathMap)}, {"wrongEvo", m.wrongEvo}};
+                            {"place", mapName(d, m.deathMap)}, {"wrongEvo", m.wrongEvo}, {"wrongEvoText", m.wrongEvoText}};
     out["dead"] = dead;
 
     // Nächster Level-Cap: erster Cap-Kampf ab dem nächsten Story-Kampf (gleiche Logik wie die Run-Seite; die Story-Marker

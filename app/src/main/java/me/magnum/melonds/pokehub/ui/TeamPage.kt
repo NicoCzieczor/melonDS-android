@@ -725,7 +725,7 @@ private fun ColumnScope.DetailSheet(
                             append(" – gestorben mit Lv " + death.int("level"))
                             if (death.str("place").isNotEmpty()) append(" auf " + death.str("place"))
                             append(" (Spielzeit " + death.str("time") + ")")
-                            if (wrongEvo.isNotEmpty()) append("\nNeue Art gesperrt – $wrongEvo")
+                            if (wrongEvo.isNotEmpty()) append("\n" + death.str("wrongEvoText").ifEmpty { "Neue Art gesperrt – $wrongEvo" })
                         },
                         fontSize = 13.sp,
                         color = c.text,

@@ -172,6 +172,9 @@ private fun BigCard(e: JsonObject) {
             Text(text = e.str("name"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
             if (e.str("sub").isNotEmpty())
                 Text(text = e.str("sub"), fontSize = 12.sp, color = c.muted)
+            // Erklärung (falsch entwickelt: woraus, wozu, wer die Sperre auslöst)
+            if (e.str("detail").isNotEmpty())
+                Text(text = e.str("detail"), fontSize = 12.sp, color = c.text)
         }
     }
 }

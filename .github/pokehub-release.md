@@ -1,3 +1,7 @@
+**Neu in 0.8.4 – Erklärung**
+
+- Bei „falsch entwickelt“ steht jetzt dabei, woraus und wozu es sich entwickelt hat und welches Pokémon die Sperre auslöst (z. B. „Rabauz hat sich zu Kapoera entwickelt – Kapoera war schon gesperrt. Endstufe schon genommen: Kapoera (gefangen auf Route 207).“) – in der Team-Schublade und im Verlauf.
+
 **Neu in 0.8.3 – falsch entwickelt**
 
 - Entwickelt sich ein Pokémon in eine gesperrte Art (z. B. Evoli zu einem Flamara, das du schon hast, oder zu der Entwicklung, die das Glücksrad gesperrt hat), gilt es sofort als tot – im Soul Link stirbt der Partner mit. In der Team-Schublade steht der Grund, „Zurücknehmen“ geht wie beim K.O.
