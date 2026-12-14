@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -133,6 +134,10 @@ bool readFlag(const uint8_t* general, int nr);
 bool trainerDefeated(const uint8_t* general, int trainerId);
 // Story-Kämpfe (GameData::fights): je Kampf, ob sein Marker erfüllt ist; mit Champ-Titel alle
 std::vector<bool> readFightsDone(const GameData& data, const uint8_t* general, const TrainerInfo& trainer, int partyCount);
+// Dasselbe für jedes Spiel: var/flag lesen dessen Skript-Variablen. Kämpfe ohne Marker gelten als geschafft, sobald
+// ein späterer Kampf über seinen Orden geschafft ist (wie fightsDoneByBadges); mit trainer.gameClear alle.
+std::vector<bool> fightsDoneFrom(const GameData& data, const TrainerInfo& trainer, int partyCount,
+                                 const std::function<int(int)>& var, const std::function<bool(int)>& flag);
 // Bytes im General-Block, in denen die Story-Marker (Variablen/Flags) stehen – für Locator::watchGeneralBytes
 std::vector<size_t> storyMarkerBytes(const GameData& data);
 // Alles, was der Locator zusätzlich beobachten soll: Story-Marker + Nummer der aktuellen Karte (nicht x/z – ändern

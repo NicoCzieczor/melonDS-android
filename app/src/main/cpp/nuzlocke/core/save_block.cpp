@@ -131,18 +131,35 @@ bool trainerDefeated(const uint8_t* g, int trainerId)
 
 std::vector<bool> readFightsDone(const GameData& data, const uint8_t* g, const TrainerInfo& trainer, int partyCount)
 {
+    return fightsDoneFrom(data, trainer, partyCount, [g](int nr) { return readVar(g, nr); },
+                          [g](int nr) { return readFlag(g, nr); });
+}
+
+std::vector<bool> fightsDoneFrom(const GameData& data, const TrainerInfo& trainer, int partyCount,
+                                 const std::function<int(int)>& var, const std::function<bool(int)>& flag)
+{
     std::vector<bool> done(data.fights.size(), false);
+    size_t upTo = 0;   // bis hier (ausschließlich) ist eine Arena geschafft
     for (size_t i = 0; i < data.fights.size(); i++)
     {
         const StoryMarker& m = data.fights[i].done;
         switch (m.kind)
         {
         case StoryMarker::Party: done[i] = partyCount > 0; break;
-        case StoryMarker::Badge: done[i] = m.id >= 0 && m.id < 8 && trainer.badges[size_t(m.id)]; break;
-        case StoryMarker::Var: done[i] = readVar(g, m.id) >= m.min; break;
-        case StoryMarker::Flag: done[i] = readFlag(g, m.id); break;
+        case StoryMarker::Badge:
+            done[i] = m.id >= 0 && m.id < 8 && trainer.badges[size_t(m.id)];
+            if (done[i]) upTo = i + 1;
+            break;
+        case StoryMarker::Var: done[i] = var(m.id) >= m.min; break;
+        case StoryMarker::Flag: done[i] = flag(m.id); break;
         case StoryMarker::None: break;
         }
+    }
+    for (size_t i = 0; i < data.fights.size(); i++)
+    {
+        // ohne eigenen Marker (S2/W2 vorerst): geschafft, wenn eine spätere Arena geschafft ist
+        if (data.fights[i].done.kind == StoryMarker::None && i < upTo)
+            done[i] = true;
         // Champ-Titel: alles geschafft (Top-Vier-Flags löscht das Spiel beim Betreten des Liga-Centers wieder)
         done[i] = done[i] || trainer.gameClear;
     }

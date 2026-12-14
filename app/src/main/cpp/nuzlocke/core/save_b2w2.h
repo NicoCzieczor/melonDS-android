@@ -50,6 +50,7 @@ constexpr Block BOX_FIRST{1, 0x00400, 0xFF0};     // Box n = Block 1 + n bei 0x4
 constexpr Block PARTY{26, 0x18E00, 0x534};        // u32 Kapazität (6), u32 Anzahl, 6 × 220 Byte
 constexpr Block TRAINER{27, 0x19400, 0xB0};       // Name, ID, Sprache, Edition, Geschlecht, Spielzeit
 constexpr Block PLAYER{28, 0x19500, 0xA8};        // Ort beim Speichern (Decomp PlayerSave), Rückkehr-Orte, Zähler
+constexpr Block EVENT_WORK{45, 0x1FF00, 0x4E0};   // Skript-Variablen und -Flags (Decomp struct EventWork)
 constexpr Block DAYCARE{50, 0x20D00, 0x1D4};      // 2 × (u32 belegt, 220 Byte Pokémon, u32 gesammelte EP)
 constexpr Block GAME_INFO{52, 0x21100, 0xF0};     // Geld (u32 @0), Orden (Bits @4)
 constexpr Block RIVAL_BLOCK{66, 0x23B00, 0xFC};   // Name des Rivalen @0xA4
@@ -77,6 +78,14 @@ constexpr int ZONE_COUNT_MAX = 0x1000;                        // Nummern darübe
 constexpr size_t DAYCARE_SLOT = 4 + PK5_PARTY_SIZE + 4;       // belegt, Pokémon (Team-Format), EP
 constexpr size_t MONEY = GAME_INFO.offset, BADGES = GAME_INFO.offset + 4;
 constexpr size_t RIVAL = RIVAL_BLOCK.offset + 0xA4, RIVAL_BYTES = 14;   // 7 Zeichen (PKHeX RivalNameTrash)
+// Skript-Variablen und -Flags (Decomp include/system/game/game_event_work.h, PKHeX EventWork5B2W2): 431 × u16
+// Variablen ab Nummer 0x4000 (EVENT_WORK_LOCAL_00), dahinter 3064 Flags als Bits (Flag 0 gibt es nicht). Liegt im RAM
+// live im Spielstand (CLAUDE.md 8.5). Nummern aus pokebw2 generated/vars.txt bzw. flags.txt.
+constexpr size_t EVENT_VARS = EVENT_WORK.offset;
+constexpr int EVENT_VAR_FIRST = 0x4000, EVENT_VAR_COUNT = 431;
+constexpr size_t EVENT_FLAGS = EVENT_WORK.offset + EVENT_VAR_COUNT * 2;  // 0x2025E
+constexpr int EVENT_FLAG_COUNT = 3064;
+constexpr int FLAG_GAME_CLEARED = 0x960;                       // EVENT_FLAG_GAME_CLEARED (nach der Ruhmeshalle)
 
 constexpr int VERSION_WHITE2 = 22, VERSION_BLACK2 = 23;      // Edition im Trainer-Block (wie PK5 0x5F)
 } // namespace b2w2
@@ -85,6 +94,11 @@ constexpr int VERSION_WHITE2 = 22, VERSION_BLACK2 = 23;      // Edition im Train
 SaveContents readSaveB2W2(const GameData& data, const uint8_t* save);
 TrainerInfo readTrainerB2W2(const GameData& data, const uint8_t* save);
 PlayTime readPlayTimeB2W2(const uint8_t* save);
+// Skript-Variable (Nummer 0x4000 …) bzw. Flag; außerhalb des gespeicherten Bereichs 0 / false
+int readVarB2W2(const uint8_t* save, int nr);
+bool readFlagB2W2(const uint8_t* save, int nr);
+// Bytes im Bereich, in denen die Story-Marker (Variablen/Flags, „Spiel durchgespielt“) stehen – für den Locator
+std::vector<size_t> storyMarkerBytesB2W2(const GameData& data);
 
 // .sav-Datei: Bereich aus Haupt- und Sicherungskopie zusammensetzen wie das Spiel beim Laden. Versteht rohe .sav
 // (512 KB oder größer), DeSmuME .dsv und Action Replay (0xA4 Byte Kopf).

@@ -505,7 +505,8 @@ json runLog(const GameData& d, const RunState* run)
             m["name"] = "Orden Nr. " + std::to_string(e.badges);
             if (e.badges >= 1 && e.badges <= int(d.levelCaps.size()))
                 sub.push_back(d.levelCaps[size_t(e.badges - 1)].de);   // Arenen in Platin fest in Cap-Reihenfolge
-            m["badge"] = e.bit;                                          // Bild: Orden-Nr. im Spiel
+            m["badge"] = e.bit;                                          // Orden-Nr. im Spiel
+            m["badgeImage"] = d.badgeImage(e.bit);
         }
         else if (type == "rewind")
         {
@@ -591,22 +592,29 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
     const std::array<bool, 8> badges = badgesNow(live, run);
     const std::vector<bool> done = fightsDoneNow(d, live, run);
     const int next = nextFight(done);
-    const std::string rival = live ? live->trainer.rival : std::string();
+    std::string rival = live ? live->trainer.rival : std::string();
+    for (size_t i = 0; i < d.fights.size() && rival.empty(); i++)
+        if (d.fights[i].rival)
+            rival = d.fights[i].name.de;   // ohne Spielstand: Platzhalter aus den Daten („Barry“, „Matisse“)
     json fights = json::array(), badgeList = json::array();
     int doneCount = 0;
     for (size_t i = 0; i < d.fights.size(); i++)
     {
         const Fight& f = d.fights[i];
         doneCount += done[i];
-        fights.push_back({
+        json fj = {
             {"cls", f.cls}, {"kind", f.kind.de},
-            {"name", f.rival && !rival.empty() ? rival : f.name.de},
+            {"name", f.rival ? rival : f.name.de},
             {"place", f.place.de}, {"ace", f.ace},
             {"cap", f.cap >= 0 ? d.levelCaps[size_t(f.cap)].cap : 0}, {"badge", f.badge},
             {"done", bool(done[i])},
-        });
+            {"sprite", d.trainerImage(f)}, {"badgeImage", d.badgeImage(f.badge)},
+        };
+        if (f.partnerRival)
+            fj["partner"] = rival;   // Mehrfachkampf an der Seite des Rivalen
+        fights.push_back(std::move(fj));
         if (f.badge >= 0 && f.badge < 8)
-            badgeList.push_back({{"bit", f.badge}, {"earned", badges[size_t(f.badge)]}});
+            badgeList.push_back({{"bit", f.badge}, {"earned", badges[size_t(f.badge)]}, {"image", d.badgeImage(f.badge)}});
     }
     out["fights"] = std::move(fights);
     out["badges"] = std::move(badgeList);

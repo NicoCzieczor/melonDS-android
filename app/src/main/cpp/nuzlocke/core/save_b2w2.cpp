@@ -23,7 +23,7 @@ inline uint32_t u32(const uint8_t* b, size_t o)
 // Musical-Block soll uns aber nicht den Spielstand nehmen)
 std::vector<Block> usedBlocks()
 {
-    std::vector<Block> out = {BOX_LAYOUT, PARTY, TRAINER, PLAYER, DAYCARE, GAME_INFO, RIVAL_BLOCK};
+    std::vector<Block> out = {BOX_LAYOUT, PARTY, TRAINER, PLAYER, EVENT_WORK, DAYCARE, GAME_INFO, RIVAL_BLOCK};
     for (int b = 0; b < BOX_COUNT; b++)
         out.push_back({BOX_FIRST.index + b, BOX_FIRST.offset + size_t(b) * BOX_STRIDE, BOX_FIRST.size});
     return out;
@@ -59,10 +59,42 @@ TrainerInfo readTrainerB2W2(const GameData& data, const uint8_t* s)
         tr.badges[size_t(i)] = ((s[BADGES] >> i) & 1) != 0;
         tr.badgeCount += tr.badges[size_t(i)];
     }
-    // gameClear/nationalDex stehen in den Skript-Flags (EventWork) – kommt mit der Run-Seite (Phase 6)
+    tr.gameClear = readFlagB2W2(s, FLAG_GAME_CLEARED);   // nationalDex: noch nicht gebraucht
     tr.playTime = readPlayTimeB2W2(s);
     tr.rival = decodeGen5String(s + RIVAL, RIVAL_BYTES);
     return tr;
+}
+
+int readVarB2W2(const uint8_t* s, int nr)
+{
+    const int i = nr - EVENT_VAR_FIRST;
+    return i >= 0 && i < EVENT_VAR_COUNT ? int(u16(s, EVENT_VARS + size_t(i) * 2)) : 0;
+}
+
+bool readFlagB2W2(const uint8_t* s, int nr)
+{
+    // Flag 0 gibt es nicht (Decomp EventWork_GetFlagBytePtr)
+    return nr > 0 && nr < EVENT_FLAG_COUNT && ((s[EVENT_FLAGS + size_t(nr / 8)] >> (nr % 8)) & 1) != 0;
+}
+
+std::vector<size_t> storyMarkerBytesB2W2(const GameData& data)
+{
+    std::vector<size_t> out = {EVENT_FLAGS + size_t(FLAG_GAME_CLEARED / 8)};
+    for (const Fight& f : data.fights)
+    {
+        const StoryMarker& m = f.done;
+        const int i = m.id - EVENT_VAR_FIRST;
+        if (m.kind == StoryMarker::Var && i >= 0 && i < EVENT_VAR_COUNT)
+        {
+            out.push_back(EVENT_VARS + size_t(i) * 2);
+            out.push_back(EVENT_VARS + size_t(i) * 2 + 1);
+        }
+        else if (m.kind == StoryMarker::Flag && m.id > 0 && m.id < EVENT_FLAG_COUNT)
+            out.push_back(EVENT_FLAGS + size_t(m.id / 8));
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
 }
 
 SaveContents readSaveB2W2(const GameData& data, const uint8_t* s)
@@ -100,6 +132,9 @@ SaveContents readSaveB2W2(const GameData& data, const uint8_t* s)
         d.mon = std::move(*m);
         out.daycare.push_back(std::move(d));
     }
+
+    out.fightsDone = fightsDoneFrom(data, out.trainer, count, [s](int nr) { return readVarB2W2(s, nr); },
+                                    [s](int nr) { return readFlagB2W2(s, nr); });
 
     out.currentBox = s[CURRENT_BOX];
     out.boxes.resize(BOX_COUNT);

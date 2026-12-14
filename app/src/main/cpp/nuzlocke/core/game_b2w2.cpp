@@ -240,9 +240,13 @@ public:
         r.add(SaveRegions::Watched, 0, watched);
         return r;
     }
-    std::vector<size_t> watchedBytes(const GameData&) const override
+    std::vector<size_t> watchedBytes(const GameData& d) const override
     {
-        return {PLAYER_ZONE, PLAYER_ZONE + 1};   // Ortswechsel sofort sehen (Story-Marker: S2/W2 Phase 6)
+        // Ortswechsel und Story-Marker (Top-Vier-Flags, „Spiel durchgespielt“) sofort sehen
+        std::vector<size_t> out = storyMarkerBytesB2W2(d);
+        out.push_back(PLAYER_ZONE);
+        out.push_back(PLAYER_ZONE + 1);
+        return out;
     }
 
     SaveContents readSave(const GameData& d, const uint8_t* general, const uint8_t*) const override

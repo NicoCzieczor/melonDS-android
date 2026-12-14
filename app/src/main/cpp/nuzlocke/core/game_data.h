@@ -175,6 +175,8 @@ struct Fight
     int cap = -1;                 // Index in levelCaps, -1 = kein Cap-Kampf
     int badge = -1;               // Arena: Orden-Bit (0 Kohle … 7 Leucht, wie TrainerInfo::badges), sonst -1
     StoryMarker done;             // woran „gewonnen“ erkannt wird
+    std::string sprite;           // Trainer-Bild: GameData::trainerSprites + sprite + „.png“ (leer = keins)
+    bool partnerRival = false;    // Mehrfachkampf, der Rivale kämpft an der Seite des Spielers
 };
 
 // Karte (Map-Header) im Spiel; die aktuelle steht im Spielstand (save_block readPlayerLocation, CLAUDE.md 8.3)
@@ -242,6 +244,9 @@ public:
     std::vector<LevelCap> levelCaps;
     // Story-Kämpfe in Spielreihenfolge (Run-Seite)
     std::vector<Fight> fights;
+    // Bilder der Run-Seite (online): Ordner der Trainer-Bilder, Orden-Bild je Bit (leer = keins)
+    std::string trainerSprites;
+    std::array<std::string, 8> badgeImages;
     // Karten, Index = Map-Header-Nummer (pret generated/map_headers.txt)
     std::vector<MapInfo> maps;
     // Orte für die Erstbegegnung in Spielreihenfolge
@@ -266,6 +271,12 @@ public:
     int routeOfLoc(int loc) const;
     // Stadt o. ä. zu einer Fangort-Nummer; nullptr = keine
     const PlaceAnchor* anchorOfLoc(int loc) const;
+    // Adresse des Trainer-Bilds eines Kampfs bzw. des Orden-Bilds zu einem Bit; "" = keins
+    std::string trainerImage(const Fight& f) const
+    {
+        return f.sprite.empty() || trainerSprites.empty() ? std::string() : trainerSprites + f.sprite + ".png";
+    }
+    std::string badgeImage(int bit) const { return bit >= 0 && bit < 8 ? badgeImages[size_t(bit)] : std::string(); }
 };
 
 // Fortschritt in den Story-Kämpfen. Mit Spielstand: SaveContents::fightsDone (je Kampf über seinen Marker).

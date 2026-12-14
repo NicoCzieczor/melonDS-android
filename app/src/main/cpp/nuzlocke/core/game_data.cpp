@@ -257,8 +257,14 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                 }
                 else if (x.badge >= 0)
                     x.done = {StoryMarker::Badge, x.badge, 1};   // ältere Datendatei ohne „done“
+                x.sprite = get<std::string>(f, "sprite", "");
+                x.partnerRival = get<bool>(f, "partnerRival", false);
                 d->fights.push_back(std::move(x));
             }
+        d->trainerSprites = get<std::string>(j, "trainerSprites", "");
+        if (auto bi = j.find("badgeImages"); bi != j.end() && bi->is_array())
+            for (size_t i = 0; i < bi->size() && i < d->badgeImages.size(); i++)
+                d->badgeImages[i] = (*bi)[i].get<std::string>();
         if (auto ms = j.find("maps"); ms != j.end())
             for (const json& m : *ms)
             {
