@@ -7,7 +7,8 @@
 //
 // GameModule ist eine abstrakte Klasse (wie ein Interface in Java): „= 0“ heißt, jedes Spiel muss die Funktion selbst
 // liefern. Je Spiel gibt es genau ein Modul-Objekt – statisch, lebt die ganze Laufzeit, ändert sich nie. Zeiger darauf
-// dürfen deshalb ohne Sperre zwischen Threads weitergegeben werden. Bisher: Platin (game_platinum.h).
+// dürfen deshalb ohne Sperre zwischen Threads weitergegeben werden. Bisher: Platin (game_platinum.h), Schwarz 2 /
+// Weiß 2 (game_b2w2.h).
 //
 // Kein Qt, kein melonDS.
 
@@ -47,8 +48,9 @@ public:
                                                       size_t size) const = 0;
     // Warum ist die Kopie an offset gerade kein gültiger Spielstand? (Diagnose, Text für das Log)
     virtual std::string explainSaveBlock(const uint8_t* ram, size_t size, size_t offset) const = 0;
-    // Spielstand an offset (aus saveBlocksFrom) herauskopieren. false = passt nicht mehr in den RAM.
-    virtual bool cutSave(const uint8_t* ram, size_t size, size_t offset, std::vector<uint8_t>& general,
+    // Spielstand (aus saveBlocksFrom) herauskopieren – so, wie ihn das Spiel beim Speichern ablegen würde (S2/W2:
+    // mit laufender Spielzeit und Zone, die nur in GameData live sind). false = passt nicht mehr in den RAM.
+    virtual bool cutSave(const uint8_t* ram, size_t size, const SaveCandidate& save, std::vector<uint8_t>& general,
                          std::vector<uint8_t>& storage) const = 0;
     // Lage der Team-Struktur relativ zum Spielstand (offset + partyOffset() = PartyCopy::offset)
     virtual size_t partyOffset() const = 0;
@@ -56,6 +58,14 @@ public:
     virtual size_t partyMonSize() const = 0;
     // Team-Pokémon (entschlüsselt) sauber verschlüsselt an Platz slot der herauskopierten Kopie einsetzen
     virtual void putPartyMon(const uint8_t* decrypted, int slot, std::vector<uint8_t>& general) const = 0;
+    // Im Kampf: Team aus den Kampf-Kopien einmischen (Locator::mergeParty)? Platin: ja – eine Kampf-Kopie des Teams
+    // läuft live mit. S2/W2: nein – deren KP laufen nicht live, dafür battleMonStats.
+    virtual bool mergesBattleParties() const = 0;
+    // Live-Werte der eigenen Pokémon im laufenden Kampf, die in keiner Team-Struktur stehen (S2/W2: BattleMons).
+    // Nur gefragt, wenn mergesBattleParties() false ist. Leer = kein Kampf.
+    virtual std::vector<BattleMonStats> battleMonStats(const uint8_t* ram, size_t size,
+                                                       const std::vector<PartyCopy>& parties,
+                                                       const SaveCandidate& save) const = 0;
     // Fingerabdrücke der Bereiche („hat sich etwas geändert, und was?“) – ohne Spielzeit, sonst gäbe es jede Sekunde
     // einen neuen Stand. watch = zusätzliche Einzel-Bytes in general (watchedBytes).
     virtual SaveRegions saveRegions(const uint8_t* general, const uint8_t* storage,
@@ -71,6 +81,13 @@ public:
     // andere Spiele übersetzen ihre eigenen Werte darauf).
     virtual std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size,
                                                      const std::vector<PartyCopy>& parties) const = 0;
+    // Weiß das Modul, wie ein Kampf ausging (gefangen, geflohen …)? Nur dann zeichnet der Run Begegnungen auf
+    // (Erstbegegnung, gesperrte Familien). S2/W2: noch nicht (das Spiel löscht das Ergebnis sofort).
+    virtual bool knowsBattleResult() const = 0;
+
+    // --- Run ---
+    // Fangort des Starters (mit Fanglevel 5, ohne Ei-Ort): Platin 16 (Route 201), S2/W2 117 (Eventura City)
+    virtual int starterMetLocation() const = 0;
 };
 
 // Modul zum Spielcode der ROM („CPUD“); nullptr = Spiel wird (noch) nicht unterstützt

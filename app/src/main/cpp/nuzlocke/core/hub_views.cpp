@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 
@@ -180,19 +181,46 @@ std::string itemName(const GameData& d, int id)
 // Ball-Nummer → PokeAPI-Name fürs Bild („poke-ball“), aus der Ball-Liste des Fangrechners (gleich für alle Daten)
 std::string ballKey(const GameData& d, int ball)
 {
-    static const std::vector<std::pair<int, std::string>> keys = [&d] {
-        std::vector<std::pair<int, std::string>> out;
-        CatchInput in;
-        in.species = 1;
-        if (d.speciesCount() > 0)
-            for (const BallChance& b : catchChances(d, in))
-                out.emplace_back(b.item, b.key);
-        return out;
-    }();
-    for (const auto& [item, key] : keys)
-        if (item == ball)
-            return key;
-    return {};
+    // Je Generation einmal aus der Ball-Liste des Fangrechners (Gen 5 hat Turbo- … Traumball, Gen 4 Park-/Safariball)
+    static std::mutex mutex;
+    static std::map<int, std::vector<std::pair<int, std::string>>> byGen;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto it = byGen.find(d.generation);
+        if (it == byGen.end())
+        {
+            std::vector<std::pair<int, std::string>> out;
+            CatchInput in;
+            in.species = 1;
+            if (d.speciesCount() > 0)
+                for (const BallChance& b : catchChances(d, in))
+                    out.emplace_back(b.item, b.key);
+            it = byGen.emplace(d.generation, std::move(out)).first;
+        }
+        for (const auto& [item, key] : it->second)
+            if (item == ball)
+                return key;
+    }
+    // Bälle, die der Rechner nicht anbietet (Traumball, Kirschball …): PokeAPI-Name aus dem englischen Namen
+    // („Dream Ball“ → „dream-ball“, „Poké Ball“ → „poke-ball“)
+    if (ball <= 0 || ball >= int(d.items.size()))
+        return {};
+    std::string key;
+    const std::string& en = d.items[size_t(ball)].en;
+    for (size_t i = 0; i < en.size(); i++)
+    {
+        const unsigned char c = static_cast<unsigned char>(en[i]);
+        if (c == 0xC3 && i + 1 < en.size() && static_cast<unsigned char>(en[i + 1]) == 0xA9)   // é
+        {
+            key += 'e';
+            i++;
+        }
+        else if (std::isalnum(c) && c < 128)
+            key += char(std::tolower(c));
+        else if (c == ' ' || c == '-')
+            key += '-';
+    }
+    return key.size() > 5 && key.compare(key.size() - 5, 5, "-ball") == 0 ? key : std::string();
 }
 
 json typeList(const std::vector<int>& types)

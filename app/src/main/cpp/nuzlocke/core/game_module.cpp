@@ -1,13 +1,14 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 
 #include "nuzlocke/core/game_module.h"
+#include "nuzlocke/core/game_b2w2.h"
 #include "nuzlocke/core/game_platinum.h"
 
 namespace nuzlocke {
 
 const std::vector<const GameModule*>& allModules()
 {
-    static const std::vector<const GameModule*> modules = {&platinumModule()};
+    static const std::vector<const GameModule*> modules = {&platinumModule(), &b2w2Module()};
     return modules;
 }
 

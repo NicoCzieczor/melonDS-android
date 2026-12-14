@@ -3,6 +3,7 @@
 #include "nuzlocke/core/run_state.h"
 #include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/encounters.h"
+#include "nuzlocke/core/game_module.h"
 
 #include <cctype>
 #include <cstdio>
@@ -19,8 +20,13 @@ namespace {
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
-// Starter erkennen wie Hub hub-save.js: Fangort 16 (Route 201), Fanglevel 5, kein Ei-Ort, eigenes Pokémon
-bool isStarter(const MonSnap& m) { return m.own && m.met == 16 && m.metLevel == 5 && m.eggMet == 0 && !m.egg; }
+// Starter erkennen wie Hub hub-save.js: Fangort des Starters (Platin 16 = Route 201, GameModule::starterMetLocation),
+// Fanglevel 5, kein Ei-Ort, eigenes Pokémon
+bool isStarter(const MonSnap& m, const std::string& game)
+{
+    const GameModule* module = moduleByKey(game.empty() ? "platinum" : game);
+    return module && m.own && m.met == module->starterMetLocation() && m.metLevel == 5 && m.eggMet == 0 && !m.egg;
+}
 
 RunMon monFrom(const MonSnap& m, MonOrigin origin, int64_t nowMs, long long playTime)
 {
@@ -406,7 +412,7 @@ void RunTracker::openRun(const RunSnapshot& snap, int64_t nowMs, std::vector<Run
     run.playTime = snap.time;
     run.badges = snap.badges;
     for (const MonSnap& m : snap.mons)
-        run.mons[m.id] = monFrom(m, isStarter(m) ? MonOrigin::Starter : MonOrigin::Baseline, nowMs, snap.time);
+        run.mons[m.id] = monFrom(m, isStarter(m, snap.game) ? MonOrigin::Starter : MonOrigin::Baseline, nowMs, snap.time);
     run.last = snap;
     run.haveLast = true;
     have = true;
@@ -488,7 +494,7 @@ std::vector<RunLogEntry> RunTracker::update(const RunSnapshot& snap, int64_t now
                 }
                 const MonOrigin origin = ev.type == EventType::Egg ? MonOrigin::Egg
                                        : ev.type == EventType::Gift ? MonOrigin::Gift
-                                       : isStarter(m) ? MonOrigin::Starter : MonOrigin::Catch;
+                                       : isStarter(m, snap.game) ? MonOrigin::Starter : MonOrigin::Catch;
                 run.mons[m.id] = monFrom(m, origin, nowMs, snap.time);
                 RunLogEntry e = entry(originName(origin), m, nowMs);
                 e.met = m.eggMet ? m.eggMet : m.met;

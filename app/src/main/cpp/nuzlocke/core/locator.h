@@ -46,14 +46,14 @@ struct LiveSave
     std::array<bool, 6> partyFromBattle{};   // Werte dieses Team-Platzes stammen aus einer Kampf-Kopie
 };
 
-// Eine Team-Struktur im RAM: „Kapazität 6, Anzahl 1–6, dahinter die Pokémon (je 236 Byte)“. So liegt das Team im
+// Eine Team-Struktur im RAM: „Kapazität 6, Anzahl 1–6, dahinter die Pokémon (je 236 Byte, S2/W2 220)“. So liegt das Team im
 // Spielstand, aber auch jede Kopie, die das Spiel für einen Kampf anlegt (eigene und gegnerische; an RAM-Dumps gesehen:
 // je Seite eine Kopie vom Kampfbeginn und eine, die im Kampf mitläuft).
 struct PartyCopy
 {
     struct Mon
     {
-        bool valid = false;                          // entschlüsselbar, Art 1–493, Kampfwerte glaubhaft
+        bool valid = false;                          // entschlüsselbar, Art bekannt (Platin 1–493), Kampfwerte glaubhaft
         uint64_t key = 0;                            // PID, TID, SID (monKey)
         std::array<uint8_t, PK4_PARTY_SIZE> dec{};   // entschlüsselt und sortiert (größtes Format; GameModule::partyMonSize)
     };
@@ -73,9 +73,21 @@ uint64_t fingerprint(const uint8_t* p, size_t n, uint64_t start = FINGERPRINT_ST
 // Eine Kopie des Spielstands im RAM
 struct SaveCandidate
 {
-    size_t offset = 0;               // Position des General-Blocks im RAM
+    size_t offset = 0;               // Position des Spielstands im RAM (Platin: General-Block)
     int partyCount = 0;
-    PlayTime playTime;
+    PlayTime playTime;               // laufende Spielzeit (Platin: im Spielstand; S2/W2: aus GameData)
+    size_t aux = SIZE_MAX;           // Sache des Spielmoduls (S2/W2: Lage der GameData), SIZE_MAX = keine
+    // Die Spielzeit dieser Kopie kann gerade laufen. Platin: immer (Ladepuffer erkennt man daran, dass sie steht).
+    // S2/W2: nur mit GameData – nach einem Reset liegt der Spielstand wieder an derselben Stelle wie vorher, die
+    // Spielzeit lief dort also schon einmal; auf dem Titelbild gilt er trotzdem nicht als laufend (kein Run).
+    bool canTick = true;
+};
+
+// Live-Werte eines eigenen Pokémon im laufenden Kampf, die in keiner Team-Struktur stehen (S2/W2: BattleMons)
+struct BattleMonStats
+{
+    uint64_t key = 0;                // monKey
+    int hp = 0, maxHp = 0, level = 0;
 };
 
 enum class LiveState
@@ -163,6 +175,10 @@ private:
     // Team des gewählten Spielstands, je Pokémon der neueste Stand aus allen Kopien → in general eingesetzt
     void mergeParty(const std::vector<PartyCopy>& parties, size_t saveHeader, std::vector<uint8_t>& general,
                     std::array<bool, 6>& fromBattle, uint64_t tick);
+    // Ohne Kampf-Kopien (GameModule::mergesBattleParties false): Team des Spielstands, im Kampf mit den Live-Werten
+    // aus GameModule::battleMonStats → in general eingesetzt
+    void putPartyWithBattleStats(const std::vector<PartyCopy>& parties, const SaveCandidate& save, const uint8_t* ram,
+                                 size_t size, std::vector<uint8_t>& general, std::array<bool, 6>& fromBattle);
     std::map<std::pair<size_t, uint64_t>, MonTrack> monTracks;
 
     void noteProblem(bool noCopy, const std::string& detail);

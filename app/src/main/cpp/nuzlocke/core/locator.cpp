@@ -199,6 +199,41 @@ void Locator::mergeParty(const std::vector<PartyCopy>& parties, size_t saveHeade
     }
 }
 
+void Locator::putPartyWithBattleStats(const std::vector<PartyCopy>& parties, const SaveCandidate& cand,
+                                      const uint8_t* ram, size_t size, std::vector<uint8_t>& general,
+                                      std::array<bool, 6>& fromBattle)
+{
+    const PartyCopy* save = nullptr;
+    for (const PartyCopy& p : parties)
+        if (p.offset == cand.offset + game->partyOffset())
+            save = &p;
+    if (!save)
+        return;
+    const std::vector<BattleMonStats> stats = game->battleMonStats(ram, size, parties, cand);
+    // Jedes Team-Pokémon entschlüsselt und sauber verschlüsselt wieder einsetzen (wie mergeParty): Zwischenstände, an
+    // denen das Spiel gerade arbeitet, ergeben so immer dieselben Bytes. Im Kampf KP/KP max/Level aus dem Kampfsystem.
+    for (int i = 0; i < save->count && i < 6; i++)
+    {
+        const PartyCopy::Mon& m = save->mons[size_t(i)];
+        if (!m.valid)
+            continue;
+        std::array<uint8_t, PK4_PARTY_SIZE> dec = m.dec;
+        for (const BattleMonStats& b : stats)
+            if (b.key == m.key && b.maxHp >= 1 && b.maxHp <= 999 && b.hp >= 0 && b.hp <= b.maxHp && b.level >= 1
+                && b.level <= 100)
+            {
+                dec[0x8C] = uint8_t(b.level);
+                dec[0x8E] = uint8_t(b.hp);
+                dec[0x8F] = uint8_t(b.hp >> 8);
+                dec[0x90] = uint8_t(b.maxHp);
+                dec[0x91] = uint8_t(b.maxHp >> 8);
+                break;
+            }
+        fromBattle[size_t(i)] = dec != m.dec;
+        game->putPartyMon(dec.data(), i, general);
+    }
+}
+
 std::shared_ptr<const LiveSave> Locator::runSave() const
 {
     if (st.state != LiveState::Live || !st.ticking || !published || published->address != st.address)
@@ -291,17 +326,20 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
     }
     st.address = uint32_t(MAIN_RAM_BASE + current);
     st.playTime = best->playTime.totalSeconds();
-    st.ticking = tracks[current].changed > 0;
+    st.ticking = tracks[current].changed > 0 && best->canTick;
 
     // Spielstand herauskopieren und das Team je Pokémon aus der neuesten Kopie (im Kampf die Kampf-Kopie) einsetzen
     std::vector<uint8_t> general, storage;
-    if (!game->cutSave(ram, size, current, general, storage))
+    if (!game->cutSave(ram, size, *best, general, storage))
     {
         noteProblem(true, "liegt außerhalb des RAM");
         return finish(false);
     }
     std::array<bool, 6> fromBattle{};
-    mergeParty(parties, current + game->partyOffset(), general, fromBattle, tick);
+    if (game->mergesBattleParties())
+        mergeParty(parties, current + game->partyOffset(), general, fromBattle, tick);
+    else
+        putPartyWithBattleStats(parties, *best, ram, size, general, fromBattle);
 
     const SaveRegions regions = game->saveRegions(general.data(), storage.data(), watch);
     const bool stable = haveLast && regions == last;

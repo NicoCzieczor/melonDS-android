@@ -76,9 +76,10 @@ public:
     {
         return pt::explainSaveBlock(ram, size, offset);
     }
-    bool cutSave(const uint8_t* ram, size_t size, size_t offset, std::vector<uint8_t>& general,
+    bool cutSave(const uint8_t* ram, size_t size, const SaveCandidate& save, std::vector<uint8_t>& general,
                  std::vector<uint8_t>& storage) const override
     {
+        const size_t offset = save.offset;
         if (offset > size || size - offset < pt::STORAGE_OFFSET + pt::STORAGE_SIZE)
             return false;
         const uint8_t* g = ram + offset;
@@ -93,6 +94,12 @@ public:
         const size_t at = pt::PARTY + size_t(slot) * PK4_PARTY_SIZE;
         if (slot >= 0 && slot < 6 && at + PK4_PARTY_SIZE <= general.size())
             encryptPk4(decrypted, PK4_PARTY_SIZE, general.data() + at);
+    }
+    bool mergesBattleParties() const override { return true; }   // die Kampf-Kopie des Teams läuft live mit
+    std::vector<BattleMonStats> battleMonStats(const uint8_t*, size_t, const std::vector<PartyCopy>&,
+                                               const SaveCandidate&) const override
+    {
+        return {};
     }
     SaveRegions saveRegions(const uint8_t* general, const uint8_t* storage,
                             const std::vector<size_t>& watch) const override
@@ -111,6 +118,9 @@ public:
     {
         return pt::findBattles(ram, size, parties);
     }
+    bool knowsBattleResult() const override { return true; }   // steht im Rest der FieldBattleDTO
+
+    int starterMetLocation() const override { return 16; }   // Route 201 (wie Hub hub-save.js)
 };
 
 } // namespace

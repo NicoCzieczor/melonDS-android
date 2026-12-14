@@ -23,7 +23,7 @@ inline uint32_t u32(const uint8_t* b, size_t o)
 // Musical-Block soll uns aber nicht den Spielstand nehmen)
 std::vector<Block> usedBlocks()
 {
-    std::vector<Block> out = {BOX_LAYOUT, PARTY, TRAINER, DAYCARE, GAME_INFO, RIVAL_BLOCK};
+    std::vector<Block> out = {BOX_LAYOUT, PARTY, TRAINER, PLAYER, DAYCARE, GAME_INFO, RIVAL_BLOCK};
     for (int b = 0; b < BOX_COUNT; b++)
         out.push_back({BOX_FIRST.index + b, BOX_FIRST.offset + size_t(b) * BOX_STRIDE, BOX_FIRST.size});
     return out;
@@ -70,6 +70,8 @@ SaveContents readSaveB2W2(const GameData& data, const uint8_t* s)
     SaveContents out;
     out.game = "b2w2";
     out.trainer = readTrainerB2W2(data, s);
+    const int zone = int(u16(s, PLAYER_ZONE));
+    out.map = zone < ZONE_COUNT_MAX ? zone : -1;
 
     Pk4Status st;
     const int count = std::min<int>(s[PARTY_COUNT], 6);

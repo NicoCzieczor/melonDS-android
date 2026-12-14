@@ -80,6 +80,14 @@ nuzlocke::Session* sessionFor(int id)
     return id >= 0 && id < kMaxInstances ? &g_sessions[id] : nullptr;
 }
 
+// Spielmodul für Android: bisher nur Platin. Den Kern gibt es auch für Schwarz 2 / Weiß 2 (Desktop, S2/W2 Phase 5),
+// die App lädt aber nur die Platin-Daten – S2/W2 kommt auf Android in S2/W2 Phase 8. Bis dahin „nicht unterstützt“.
+const nuzlocke::GameModule* androidModule(const std::string& code)
+{
+    const nuzlocke::GameModule* m = code.empty() ? nullptr : nuzlocke::moduleForCode(code);
+    return m && m->key() == "platinum" ? m : nullptr;
+}
+
 // Die Daten, die die Seiten zeigen (nur mit g_mutex aufrufen)
 std::shared_ptr<const nuzlocke::GameData> shownDataLocked()
 {
@@ -175,7 +183,7 @@ void onRomLoaded(int instanceId, melonDS::NDS& nds)
         code.assign(cart->GetHeader().GameCode, 4);
     const nuzlocke::GameId game = nuzlocke::identifyGame(code);
     // Spielmodul an die Session (nullptr = Spiel wird nicht unterstützt → sie sucht nicht)
-    const nuzlocke::GameModule* module = code.empty() ? nullptr : nuzlocke::moduleForCode(code);
+    const nuzlocke::GameModule* module = androidModule(code);
     session->setGame(module);
     nuzlocke::Log::write("Spiel geladen: " + (game.key.empty() ? std::string("kein bekanntes Pokémon-Spiel") : game.nameDe)
                          + " (" + code + ")" + (module || game.key.empty() ? "" : " – PokéHub kann es noch nicht live lesen"));
@@ -282,7 +290,7 @@ std::string liveJson(int instanceId)
     std::string state;
     if (code.empty())
         state = "none";
-    else if (!nuzlocke::moduleForCode(code))
+    else if (!androidModule(code))
         state = "other";
     else
         state = l.status.state == nuzlocke::LiveState::Live ? "live"

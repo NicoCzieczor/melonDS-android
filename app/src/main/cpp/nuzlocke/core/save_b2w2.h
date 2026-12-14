@@ -10,8 +10,8 @@
 // In der .sav steht der Bereich zweimal: Hauptkopie bei 0, Sicherung bei 0x26000. Das Spiel schreibt beide und nimmt
 // beim Laden jeden Block aus einer Kopie, in der er stimmt – readSaveFileB2W2 macht es genauso.
 //
-// readSaveB2W2 bekommt den (zusammengesetzten) Bereich als Ganzes. Ob er im RAM genauso am Stück liegt wie bei Platin,
-// klärt Phase 4 (Decomp: das Spiel hält ihn in einem Puffer, SaveData::data).
+// readSaveB2W2 bekommt den (zusammengesetzten) Bereich als Ganzes. Im RAM liegt er genauso am Stück (Phase 4, CLAUDE.md
+// 8.5 „RAM“: SaveData→data), aber ohne laufende Spielzeit und Zone – die setzt das Spielmodul ein (game_b2w2.h).
 //
 // Kein Qt, kein melonDS.
 
@@ -49,6 +49,7 @@ constexpr Block BOX_LAYOUT{0, 0x00000, 0x3E0};   // aktuelle Box (u8 @0), 24 Nam
 constexpr Block BOX_FIRST{1, 0x00400, 0xFF0};     // Box n = Block 1 + n bei 0x400 + n × 0x1000, 30 × 136 Byte
 constexpr Block PARTY{26, 0x18E00, 0x534};        // u32 Kapazität (6), u32 Anzahl, 6 × 220 Byte
 constexpr Block TRAINER{27, 0x19400, 0xB0};       // Name, ID, Sprache, Edition, Geschlecht, Spielzeit
+constexpr Block PLAYER{28, 0x19500, 0xA8};        // Ort beim Speichern (Decomp PlayerSave), Rückkehr-Orte, Zähler
 constexpr Block DAYCARE{50, 0x20D00, 0x1D4};      // 2 × (u32 belegt, 220 Byte Pokémon, u32 gesammelte EP)
 constexpr Block GAME_INFO{52, 0x21100, 0xF0};     // Geld (u32 @0), Orden (Bits @4)
 constexpr Block RIVAL_BLOCK{66, 0x23B00, 0xFC};   // Name des Rivalen @0xA4
@@ -68,6 +69,11 @@ constexpr size_t TRAINER_TID = TRAINER.offset + 0x14, TRAINER_SID = TRAINER.offs
 constexpr size_t TRAINER_LANGUAGE = TRAINER.offset + 0x1E, TRAINER_GAME = TRAINER.offset + 0x1F;
 constexpr size_t TRAINER_GENDER = TRAINER.offset + 0x21;
 constexpr size_t PLAY_TIME = TRAINER.offset + 0x24;           // u16 Stunden, u8 Minuten, u8 Sekunden
+// Zone, in der gespeichert wurde (PlayerSave.location.zoneId, u16; Decomp SaveControl_SavePlayerState). Nummer =
+// pokebw2 generated/zones.txt (Zeile − 2), Ortsname über GameData::maps. Im RAM steht hier der Stand beim letzten
+// Speichern – live ist die Zone nur in GameData (game_b2w2.h); der Locator setzt sie beim Herauskopieren ein.
+constexpr size_t PLAYER_ZONE = PLAYER.offset + 0x80;
+constexpr int ZONE_COUNT_MAX = 0x1000;                        // Nummern darüber = unbekannt
 constexpr size_t DAYCARE_SLOT = 4 + PK5_PARTY_SIZE + 4;       // belegt, Pokémon (Team-Format), EP
 constexpr size_t MONEY = GAME_INFO.offset, BADGES = GAME_INFO.offset + 4;
 constexpr size_t RIVAL = RIVAL_BLOCK.offset + 0xA4, RIVAL_BYTES = 14;   // 7 Zeichen (PKHeX RivalNameTrash)
@@ -75,7 +81,7 @@ constexpr size_t RIVAL = RIVAL_BLOCK.offset + 0xA4, RIVAL_BYTES = 14;   // 7 Zei
 constexpr int VERSION_WHITE2 = 22, VERSION_BLACK2 = 23;      // Edition im Trainer-Block (wie PK5 0x5F)
 } // namespace b2w2
 
-// Spielstand-Bereich (mindestens DATA_SIZE Byte, Anfang = Box-Block) lesen. game = "b2w2".
+// Spielstand-Bereich (mindestens DATA_SIZE Byte, Anfang = Box-Block) lesen. game = "b2w2", map = PLAYER_ZONE.
 SaveContents readSaveB2W2(const GameData& data, const uint8_t* save);
 TrainerInfo readTrainerB2W2(const GameData& data, const uint8_t* save);
 PlayTime readPlayTimeB2W2(const uint8_t* save);

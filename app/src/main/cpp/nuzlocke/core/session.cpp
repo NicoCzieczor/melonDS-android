@@ -211,7 +211,8 @@ void Session::trackRun()
     if (endedBattle)
     {
         Log::write(describeBattle(*data, *endedBattle));
-        if (save && st.ticking)
+        // Nur wenn das Spielmodul weiß, wie der Kampf ausging (S2/W2 noch nicht) – sonst zählte jede Begegnung als verpasst
+        if (save && st.ticking && workerGame->knowsBattleResult())
             if (auto e = encounterFromBattle(*data, *endedBattle, now))
                 encountered = tracker.encounter(std::move(*e));
         endedBattle.reset();

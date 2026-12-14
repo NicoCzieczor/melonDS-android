@@ -40,7 +40,7 @@ std::optional<RunEncounter> encounterFromBattle(const GameData& d, const LiveBat
     e.kind = kind;
     e.result = battle::resultName(b.result);
     for (const auto& raw : b.enemies)
-        if (auto p = readPokemon(d, raw.data(), raw.size()))
+        if (auto p = readPokemon(d, raw.data(), partyMonSize(d)))
             e.foes.push_back({p->key(), p->species, p->form, p->level, p->shiny});
     if (e.foes.empty())
         return std::nullopt;
@@ -54,7 +54,7 @@ std::string describeBattle(const GameData& d, const LiveBattle& b)
                      : kind == "honey" ? "Honigbaum-Kampf" : kind == "roamer" ? "Wanderndes Pokémon" : "Wildkampf";
     std::string foes;
     for (const auto& raw : b.enemies)
-        if (auto p = readPokemon(d, raw.data(), raw.size()))
+        if (auto p = readPokemon(d, raw.data(), partyMonSize(d)))
         {
             const std::string name = p->species > 0 && p->species <= d.speciesCount() ? d.species[size_t(p->species)].de : "?";
             foes += (foes.empty() ? "" : ", ") + name + (p->shiny ? " ✦" : "") + " (Lv " + std::to_string(p->level) + ")";
@@ -546,7 +546,7 @@ BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const Live
     const std::string where = v.route >= 0 ? d.routes[size_t(v.route)].name : std::string();
     std::vector<Pokemon> foes;
     for (const auto& raw : b.enemies)
-        if (auto p = readPokemon(d, raw.data(), raw.size()))
+        if (auto p = readPokemon(d, raw.data(), partyMonSize(d)))
             foes.push_back(*p);
     if (v.route < 0)
     {

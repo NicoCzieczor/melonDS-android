@@ -12,6 +12,7 @@ add_library(nuzlocke_core STATIC
     core/duo_host.cpp
     core/duo_state.cpp
     core/encounters.cpp
+    core/game_b2w2.cpp
     core/game_data.cpp
     core/game_module.cpp
     core/game_platinum.cpp
@@ -44,6 +45,7 @@ endif()
 # Prüfwerkzeug ohne Oberfläche (rechnet mit nuzlocke-core, Vergleich mit dem Hub per tools/pokehub/check-*.mjs).
 # Nicht auf Android: Dort liegt nur eine Kopie von core/ (scripts/sync-core-android.sh), tools/ fehlt.
 if (NOT ANDROID)
-    add_executable(nuzlocke_check tools/nuzlocke_check.cpp tools/duo_client_test.cpp tools/duo_pipe.cpp)
+    add_executable(nuzlocke_check tools/nuzlocke_check.cpp tools/duo_client_test.cpp tools/duo_pipe.cpp
+                                  tools/live5_test.cpp)
     target_link_libraries(nuzlocke_check PRIVATE nuzlocke_core)
 endif()
