@@ -73,7 +73,47 @@ const std::vector<int>& expTable(const GameData& data, int growth)
     return data.expTables.empty() ? empty : data.expTables[0];
 }
 
+// Gen-5-Ballnummer (PK5 0x83) → Item-Nummer des Balls. 1–16 sind dieselben Nummern (Meister- … Jubelball), 17–24 die
+// Bälle aus HG/SS (Turbo-, Level-, Köder-, Schwer-, Sympa-, Freundes-, Mond-, Turnierball = Items 492–499),
+// 25 Traumball (Item 576). Reihenfolge wie PKHeX Ball.cs. Unbekannt → 0.
+int ballItemGen5(int ball)
+{
+    if (ball >= 1 && ball <= 16) return ball;
+    if (ball >= 17 && ball <= 24) return 492 + (ball - 17);
+    if (ball == 25) return 576;
+    return 0;
+}
+
+void appendUtf8(std::string& out, uint32_t c)
+{
+    if (c < 0x80)
+        out += char(c);
+    else if (c < 0x800)
+    {
+        out += char(0xC0 | (c >> 6));
+        out += char(0x80 | (c & 0x3F));
+    }
+    else if (c < 0x10000)
+    {
+        out += char(0xE0 | (c >> 12));
+        out += char(0x80 | ((c >> 6) & 0x3F));
+        out += char(0x80 | (c & 0x3F));
+    }
+    else
+    {
+        out += char(0xF0 | (c >> 18));
+        out += char(0x80 | ((c >> 12) & 0x3F));
+        out += char(0x80 | ((c >> 6) & 0x3F));
+        out += char(0x80 | (c & 0x3F));
+    }
+}
+
 } // namespace
+
+size_t partyMonSize(const GameData& data)
+{
+    return data.generation >= 5 ? PK5_PARTY_SIZE : PK4_PARTY_SIZE;
+}
 
 bool decryptPk4(const uint8_t* src, size_t size, uint8_t* out, bool* checksumOk)
 {
@@ -197,6 +237,37 @@ std::string decodeGen4String(const GameData& data, const uint8_t* src, size_t ma
     return out;
 }
 
+std::string decodeGen5String(const uint8_t* src, size_t maxBytes)
+{
+    std::string out;
+    for (size_t i = 0; i + 2 <= maxBytes; i += 2)
+    {
+        uint32_t c = u16(src, i);
+        if (c == 0xFFFF || c == 0)
+            break;
+        if (c == 0x246D) c = 0x2642;        // ♂ (Halbbreite im Spiel)
+        else if (c == 0x246E) c = 0x2640;   // ♀
+        if (c >= 0xD800 && c <= 0xDBFF && i + 4 <= maxBytes)
+        {
+            const uint32_t lo = u16(src, i + 2);
+            if (lo >= 0xDC00 && lo <= 0xDFFF)
+            {
+                appendUtf8(out, 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00));
+                i += 2;
+                continue;
+            }
+        }
+        // Einzelne Ersatzzeichen-Hälften sind kein Text – als Ersatzzeichen ausgeben (gültiges UTF-8 für JSON)
+        appendUtf8(out, c >= 0xD800 && c <= 0xDFFF ? 0xFFFD : c);
+    }
+    return out;
+}
+
+std::string decodePkString(const GameData& data, const uint8_t* src, size_t maxBytes)
+{
+    return data.generation >= 5 ? decodeGen5String(src, maxBytes) : decodeGen4String(data, src, maxBytes);
+}
+
 int levelFromExp(const GameData& data, int growth, uint32_t exp)
 {
     // t[L] = EP ab Level L (L = 0 … 100)
@@ -225,7 +296,9 @@ std::optional<Pokemon> readPokemon(const GameData& data, const uint8_t* src, siz
         if (status) *status = s;
         return std::nullopt;
     };
-    if (size != PK4_BOX_SIZE && size != PK4_PARTY_SIZE)
+    const bool gen5 = data.generation >= 5;
+    const size_t partySize = partyMonSize(data);
+    if (size != PK4_BOX_SIZE && size != partySize)
         return fail(Pk4Status::Empty);
 
     uint8_t d[PK4_PARTY_SIZE];
@@ -233,9 +306,9 @@ std::optional<Pokemon> readPokemon(const GameData& data, const uint8_t* src, siz
     if (decoded != Pk4Status::Ok)
         return fail(decoded);
     const int species = int(u16(d, 0x08));
-    if (species == 0 || species > 493)
+    if (species == 0 || species > (data.speciesCount() > 0 ? data.speciesCount() : 493))
         return fail(Pk4Status::NoSpecies);
-    const bool party = size == PK4_PARTY_SIZE;
+    const bool party = size == partySize;
     if (party && checkParty && !partyStatsPlausible(d))
         return fail(Pk4Status::Implausible);
 
@@ -259,7 +332,8 @@ std::optional<Pokemon> readPokemon(const GameData& data, const uint8_t* src, siz
     m.friendship = d[0x14];
     m.ability = d[0x15];
     m.language = d[0x17];
-    m.nature = int(m.pid % 25);
+    m.nature = gen5 ? int(d[0x41]) : int(m.pid % 25);
+    m.hiddenAbility = gen5 && (d[0x42] & 1) != 0;
 
     const BattleData* bd = data.battleData(species, data.formIndex(species, m.form));
     m.growth = bd ? bd->growth : 0;
@@ -277,20 +351,34 @@ std::optional<Pokemon> readPokemon(const GameData& data, const uint8_t* src, siz
 
     m.egg = ((iv32 >> 30) & 1) != 0;
     m.nicknamed = ((iv32 >> 31) & 1) != 0;
-    m.nickname = decodeGen4String(data, d + 0x48, 22);
+    m.nickname = decodePkString(data, d + 0x48, 22);
     m.version = d[0x5F];
-    m.otName = decodeGen4String(data, d + 0x68, 16);
+    m.otName = decodePkString(data, d + 0x68, 16);
     m.otGender = d[0x84] >> 7;
     if (d[0x78]) m.eggDate = {2000 + d[0x78], d[0x79], d[0x7A]};
     if (d[0x7B]) m.metDate = {2000 + d[0x7B], d[0x7C], d[0x7D]};
-    // Platin hat eigene Felder für Orte (0x44/0x46); sind sie 0, gilt das alte Feld von Diamant/Perl (0x7E/0x80)
-    const int eggPt = int(u16(d, 0x44)), metPt = int(u16(d, 0x46));
-    m.eggLocation = eggPt ? eggPt : int(u16(d, 0x7E));
-    m.metLocation = metPt ? metPt : int(u16(d, 0x80));
+    if (gen5)
+    {
+        // Gen 5: nur noch die alten Felder; 0x44–0x47 sind leer
+        m.eggLocation = int(u16(d, 0x7E));
+        m.metLocation = int(u16(d, 0x80));
+    }
+    else
+    {
+        // Platin hat eigene Felder für Orte (0x44/0x46); sind sie 0, gilt das alte Feld von Diamant/Perl (0x7E/0x80)
+        const int eggPt = int(u16(d, 0x44)), metPt = int(u16(d, 0x46));
+        m.eggLocation = eggPt ? eggPt : int(u16(d, 0x7E));
+        m.metLocation = metPt ? metPt : int(u16(d, 0x80));
+    }
     m.metLevel = d[0x84] & 0x7F;
     m.pokerus = d[0x82];
-    m.ball = std::max(d[0x83], d[0x86]);   // 0x86 = Ball aus HG/SS
-    m.encounterType = d[0x85];
+    if (gen5)
+        m.ball = ballItemGen5(d[0x83]);
+    else
+    {
+        m.ball = std::max(d[0x83], d[0x86]);   // 0x86 = Ball aus HG/SS
+        m.encounterType = d[0x85];
+    }
     m.shiny = ((uint32_t(m.tid) ^ uint32_t(m.sid) ^ (m.pid >> 16) ^ (m.pid & 0xFFFF))) < 8;
 
     const std::vector<int>& t = expTable(data, m.growth);

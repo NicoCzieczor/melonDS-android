@@ -25,6 +25,7 @@ add_library(nuzlocke_core STATIC
     core/rom_data.cpp
     core/run_state.cpp
     core/save_block.cpp
+    core/save_b2w2.cpp
     core/session.cpp
     core/soul_link.cpp
     core/tracker.cpp
