@@ -1790,6 +1790,8 @@ json catchChances(const GameData& d, const json& input)
     in.diving = getBool(input, "diving");
     in.caughtBefore = getBool(input, "caught");
     in.turn = getInt(input, "turn", 1);
+    in.darkGrass = getBool(input, "darkGrass");
+    in.dexCaught = getInt(input, "dexCaught");
     if (!validSpecies(d, in.species))
         return json::object();
 
@@ -1800,10 +1802,19 @@ json catchChances(const GameData& d, const json& input)
             {"key", c.key}, {"name", c.name}, {"probability", c.probability},
             {"throws", c.throwsFor90}, {"note", c.note}, {"multiplier", c.multiplier},
         });
+    json conditions = json::array();
+    for (const CatchCondition& c : catchConditions(d))
+        conditions.push_back({{"key", c.key}, {"label", c.label}, {"hint", c.hint}});
+    json dex = json::array();
+    for (const DexStep& s : catchDexSteps(d))
+        dex.push_back({{"value", s.value}, {"text", s.text}});
     return {
         {"catchRate", b.catchRate},
         {"maxHp", estimateMaxHp(b.stats[0], std::max(1, in.level))},
         {"balls", balls},
+        {"conditions", conditions},
+        {"conditionsTitle", d.generation >= 5 ? "Besondere Bälle und Gras" : "Besondere Bälle"},
+        {"dexSteps", dex},
     };
 }
 
@@ -1837,14 +1848,14 @@ json abilityOptions(const GameData& d, int species, int form)
         if (a > 0 && a < int(d.abilities.size()))
         {
             const AbilityInfo& ab = d.abilities[size_t(a)];
-            const bool fx = abilityHasEffect(ab.key);
+            const bool fx = abilityHasEffect(ab.key, d.generation);
             out.push_back({{"value", ab.key}, {"text", ab.de + (a == b.hiddenAbility ? " (versteckt)" : "") + (fx ? "" : " (ohne Wirkung)")},
-                           {"pinch", abilityPinchType(ab.key)}});
+                           {"pinch", abilityPinchType(ab.key, d.generation)}});
         }
     return out;
 }
 
-json itemOptions(int species, bool attacker)
+json itemOptions(const GameData& d, int species, bool attacker)
 {
     json out = json::array();
     out.push_back({{"value", ""}, {"text", "Kein Item"}});
@@ -1852,7 +1863,7 @@ json itemOptions(int species, bool attacker)
     {
         if (attacker ? !it.attacker : !it.defender)
             continue;
-        if (!it.onlySpecies.empty() && std::find(it.onlySpecies.begin(), it.onlySpecies.end(), species) == it.onlySpecies.end())
+        if (!damageItemUsable(d, it, species))
             continue;
         out.push_back({{"value", it.key}, {"text", it.nameDe}});
     }
@@ -1864,10 +1875,16 @@ json damageMove(const GameData& d, int id)
     if (id <= 0 || id >= int(d.moves.size()) || d.moves[size_t(id)].category == MoveCategory::Status)
         return json::object();
     const MoveInfo& m = d.moves[size_t(id)];
+    const bool phys = m.category == MoveCategory::Physical;
+    const DamageStats st = damageStats(d, id);
     return {
         {"id", id}, {"name", m.de}, {"type", m.type},
-        {"cat", m.category == MoveCategory::Physical ? "phys" : "spec"},
+        {"cat", phys ? "phys" : "spec"},
         {"power", m.power}, {"varPower", m.varPower},
+        {"atkStat", st.foeAttack ? "foeAtk" : phys ? "atk" : "spa"},
+        {"defStat", st.physicalDefense ? "def" : "spd"},
+        {"note", st.foeAttack ? "Greift mit dem Angriff des Ziels an"
+                 : st.physicalDefense && !phys ? "Trifft die Verteidigung, nicht die Spezial-Verteidigung" : ""},
     };
 }
 
@@ -1966,7 +1983,7 @@ json damage(const GameData& d, const json& input)
         if (!k.hits)
             return {{"title", "Kein KO in 8 Treffern"}, {"sub", ""}, {"hits", 0}};
         const std::string sub = k.chance >= 1 ? std::string("garantiert")
-            : formatDe(k.chance * 100, 1) + " % Chance"
+            : (k.chance < 0.0005 ? std::string("unter 0,1") : formatDe(k.chance * 100, 1)) + " % Chance"
               + (k.sureHits && k.sureHits <= 8 ? " · sicher nach " + std::to_string(k.sureHits) + " Treffern" : std::string());
         return {{"title", std::to_string(k.hits) + "-Treffer-KO"}, {"sub", sub}, {"hits", k.hits}};
     };
@@ -2005,11 +2022,14 @@ json damage(const GameData& d, const json& input)
         {"effText", r.eff == 0 ? "Keine Wirkung" : r.eff < 1 ? "Nicht sehr effektiv" : r.eff == 1 ? "Neutral" : "Sehr effektiv"},
         {"stab", r.stab}, {"fixed", r.fixed},
         {"immuneBy", immune},
-        {"firstOnly", r.firstOnly.empty() ? std::string() : r.firstOnly.front() + " wirkt nur beim ersten Treffer"},
+        {"firstOnly", r.firstOnly.empty() ? std::string()
+                      : r.firstOnly.size() == 1 ? r.firstOnly.front() + " wirkt nur beim ersten Treffer"
+                      : r.firstOnly[0] + " und " + r.firstOnly[1] + " wirken nur beim ersten Treffer"},
         {"speed", speed},
         {"speedValues", "Initiative " + std::to_string(r.speedAtk) + " gegen " + std::to_string(r.speedDef)},
         {"rolls", rolls},
         {"physical", r.physical},
+        {"moveNote", views::damageMove(d, in.move).value("note", std::string())},
     };
 }
 
@@ -2028,7 +2048,7 @@ json call(const GameData& d, const std::string& name, const json& args)
     if (name == "catchChances") return views::catchChances(d, args);
     if (name == "natureOptions") return views::natureOptions(d);
     if (name == "abilityOptions") return views::abilityOptions(d, getInt(args, "species"), getInt(args, "form", -1));
-    if (name == "itemOptions") return views::itemOptions(getInt(args, "species"), getBool(args, "attacker"));
+    if (name == "itemOptions") return views::itemOptions(d, getInt(args, "species"), getBool(args, "attacker"));
     if (name == "moveOptions")
         return views::moveOptions(d, getInt(args, "species"), getInt(args, "form", -1), getString(args, "query"));
     if (name == "damageMove") return views::damageMove(d, getInt(args, "id"));

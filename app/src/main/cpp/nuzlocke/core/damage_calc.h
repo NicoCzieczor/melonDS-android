@@ -1,8 +1,13 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 //
-// Schadensrechner Gen 4 (Platin). 1:1 übertragen aus dem Hub: DamageCalc/app.js calculate() (Fähigkeiten, Items,
-// Bedingungen) und DamageCalc/mechanics.js (Statuswerte, Stufen, rollsGen4, KO-Chance, Initiative) – gleiche Rundung,
-// gleiche Reihenfolge. Geprüft gegen den echten Hub-Code (tools/pokehub/check-damage.mjs).
+// Schadensrechner Gen 4 (Platin) und Gen 5 (S2/W2), Generation aus den Spieldaten (GameData::generation).
+// 1:1 übertragen aus dem Hub: DamageCalc/app.js calculate() (Fähigkeiten, Items, Bedingungen) und
+// DamageCalc/mechanics.js (Statuswerte, Stufen, rollsGen4/rollsGen5, Ketten in 4096steln, KO-Chance, Initiative) –
+// gleiche Rundung, gleiche Reihenfolge. Geprüft gegen den echten Hub-Code (tools/pokehub/check-damage.mjs).
+// Gen 5 zusätzlich nach dem Decomp (fuddlesworth/pokebw2, server_flow.c ServerEvent_CalculationDamage und die
+// Handler): Juwelen (×1,5, nur erster Treffer), Evolith nur bei Pokémon, die sich noch entwickeln, Muskelband/
+// Schlauglas 4505/4096 (ItemAttackValueToRatio; Hub: 4506), Psychoschock/Psychostoß/Mystoschwert treffen die
+// Verteidigung, Schmarotzer greift mit dem Angriff des Ziels an.
 
 #pragma once
 
@@ -70,7 +75,15 @@ struct DamageResult
 
 DamageResult calculateDamage(const GameData& data, const DamageInput& in);
 
-// Items, die der Rechner kennt (Gen 4) – Schlüssel wie im Hub; onlySpecies leer = alle Pokémon
+// Welche Werte eine Attacke in dieser Generation benutzt (für die Eingabefelder der Seite)
+struct DamageStats
+{
+    bool foeAttack = false;                  // Schmarotzer (Gen 5): Angriff und Angriffs-Stufe des Ziels
+    bool physicalDefense = false;            // trifft die Verteidigung (physisch, Psychoschock & Co.)
+};
+DamageStats damageStats(const GameData& data, int move);
+
+// Items, die der Rechner kennt – Schlüssel wie im Hub; onlySpecies leer = alle Pokémon; gen = ab dieser Generation
 struct DamageItem
 {
     const char* key;
@@ -78,17 +91,21 @@ struct DamageItem
     bool attacker;                           // wirkt beim Angreifer (sonst beim Verteidiger; Wahlschal: beide)
     bool defender;
     std::vector<int> onlySpecies;
+    int gen = 4;
 };
 const std::vector<DamageItem>& damageItems();
+// Kann das Item bei diesem Pokémon in dieser Generation gewählt werden? (Evolith: nur, wenn es sich entwickelt)
+bool damageItemUsable(const GameData& data, const DamageItem& item, int species);
 
-// Hat die Fähigkeit im Rechner eine Wirkung (Gen 4)? notdurft: Typ, den sie bei wenig KP verstärkt ("" = keiner)
-bool abilityHasEffect(const std::string& key);
-std::string abilityPinchType(const std::string& key);
+// Hat die Fähigkeit im Rechner eine Wirkung (in der Generation)? notdurft: Typ, den sie bei wenig KP verstärkt
+bool abilityHasEffect(const std::string& key, int gen = 4);
+std::string abilityPinchType(const std::string& key, int gen = 4);
 
 // Bausteine (wie mechanics.js), auch für Tests
 int calcStat(int base, int iv, int ev, int level, int natureSign);
 int calcHp(int base, int iv, int ev, int level);
 int applyStage(int stat, int stage);
+int chainMods(const std::vector<double>& mods);   // Gen 5: Faktoren als Kette in 4096steln
 KoInfo koChance(const std::vector<int>& rolls, int hp, const std::vector<int>& first, int maxHits = 8);
 
 } // namespace nuzlocke

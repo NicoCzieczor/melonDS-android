@@ -155,18 +155,24 @@ json searchSpecies(const GameData& d, const std::string& query);
 // Alles für die Pokémon-Seite; form = -1 Grundform, sonst Index in den Formen. Unbekannt → {}
 json speciesDetail(const GameData& d, int id, int form);
 
-// input = { species, form, level, hp, falseSwipe, status: "none|sleep|other", firstTurn, dark, diving, caught, turn }
-// → { catchRate, maxHp, balls: [{ key, name, probability, throws, note, multiplier }] }; unbekannte Art → {}
+// input = { species, form, level, hp, falseSwipe, status: "none|sleep|other", firstTurn, dark, diving, caught, turn,
+//           darkGrass, dexCaught (Gen 5: gefangene Arten) }
+// → { catchRate, maxHp, balls: [{ key, name, probability, throws, note, multiplier }],
+//     conditions: [{ key, label, hint }] (Schalter „besondere Lagen“, key = Feld im input), conditionsTitle,
+//     dexSteps: [{ value, text }] (Gen 5: Auswahl „gefangene Arten“, sonst leer) };
+//   unbekannte Art → {}
 json catchChances(const GameData& d, const json& input);
 
 // Auswahllisten des Schadensrechners: [{ value, text }] (Fähigkeiten zusätzlich pinch)
 json natureOptions(const GameData& d);
 json abilityOptions(const GameData& d, int species, int form);
-json itemOptions(int species, bool attacker);
+json itemOptions(const GameData& d, int species, bool attacker);   // nur, was in der Generation wirkt
 // Schadens-Attacken: leere Suche = was das Pokémon lernen kann, sonst alle passenden. [{ id, name, type, cat, power,
 // varPower, learn }], lernbare zuerst, dann nach Stärke
 json moveOptions(const GameData& d, int species, int form, const std::string& query);
-// Eine Schadens-Attacke { id, name, type, cat, power, varPower } – {}, wenn es keine ist
+// Eine Schadens-Attacke { id, name, type, cat, power, varPower, atkStat: "atk|spa|foeAtk" (Wert, mit dem angegriffen
+// wird; foeAtk = Angriff des Ziels, Schmarotzer), defStat: "def|spd" (getroffener Wert, Psychoschock: def), note } –
+// {}, wenn es keine ist
 json damageMove(const GameData& d, int id);
 // input = { atk: Seite, def: Seite, move, power, burn, screens, weather: "none|sun|rain", pinch, hp }
 // Seite = { species, form, level, nature, iv: [6], ev: [6], stageAtk, stageSpA, stageDef, stageSpD, stageSpe, ability,
