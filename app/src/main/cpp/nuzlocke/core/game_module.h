@@ -27,6 +27,24 @@ namespace nuzlocke {
 
 class GameData;
 
+// Fehlersuche (Entwickler → Mitschnitt, recorder.h): die Kampf-Struktur roh, wie sie gerade im RAM steht – auch
+// Felder, die PokéHub (noch) nicht auswertet
+struct BattleTrace
+{
+    bool present = false;         // eine laufende Kampf-Struktur ist da
+    std::string text;             // eine Zeile fürs Log; ändert sich, sobald sich im RAM etwas ändert ("" = nichts da)
+    int result = -1;              // Ergebnis-Feld roh, -1 = keins
+    std::vector<uint64_t> foes;   // Schlüssel der Gegner (monKey)
+};
+// Skript-Variablen und -Flags im Spielstand, relativ zu seinem Anfang im RAM (LiveSave::address); varCount 0 = unbekannt
+struct StoryLayout
+{
+    size_t vars = 0;
+    int varFirst = 0, varCount = 0;   // Variable Nr. varFirst liegt bei vars (je u16)
+    size_t flags = 0;
+    int flagCount = 0;                // Flag n = Bit n % 8 von Byte flags + n / 8
+};
+
 class GameModule
 {
 public:
@@ -88,6 +106,16 @@ public:
     // --- Run ---
     // Fangort des Starters (mit Fanglevel 5, ohne Ei-Ort): Platin 16 (Route 201), S2/W2 117 (Eventura City)
     virtual int starterMetLocation() const = 0;
+
+    // --- Fehlersuche (Mitschnitt) – Spiele ohne eigene Fassung liefern nichts ---
+    // d nur für lesbare Namen (darf nullptr sein)
+    virtual BattleTrace battleTrace(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties,
+                                    const GameData* d) const
+    {
+        (void)ram, (void)size, (void)parties, (void)d;
+        return {};
+    }
+    virtual StoryLayout storyLayout() const { return {}; }
 };
 
 // Modul zum Spielcode der ROM („CPUD“); nullptr = Spiel wird (noch) nicht unterstützt

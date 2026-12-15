@@ -2,6 +2,7 @@
 // Spielmodul Schwarz 2 / Weiß 2 – siehe game_b2w2.h.
 
 #include "nuzlocke/core/game_b2w2.h"
+#include "nuzlocke/core/game_data.h"
 #include "nuzlocke/core/pk4.h"
 #include "nuzlocke/core/save_b2w2.h"
 
@@ -91,6 +92,93 @@ uint32_t battleTypeBits(uint32_t type, uint32_t style, uint32_t flags, uint8_t m
     if (multiMode == MULTI_TRAINER_2V2 || multiMode == MULTI_WILD_MULTI)
         bits |= battle::AI | battle::DOUBLES;   // mit KI-Partner (Begleiter) – zählt wie ein Doppelkampf
     return bits;
+}
+
+// Mitschnitt (GameModule::battleTrace): BattleSetup roh als eine Log-Zeile. Findet findBattleSetup nichts, wird nach
+// einem Rest gesucht (zeigt noch auf die GameData, Kampfart/Stil/Orden/Fangplatz glaubhaft) – „Rest?“ im Text.
+BattleTrace traceBattle(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties, const GameData* d)
+{
+    BattleTrace t;
+    const std::optional<SaveDataRef> ref = findSaveData(ram, size);
+    const std::optional<size_t> gd = ref ? findGameData(ram, size, *ref) : std::nullopt;
+    if (!gd)
+        return t;
+    std::optional<size_t> bs = findBattleSetup(ram, size, *gd, parties);
+    const bool rest = !bs;
+    if (rest)
+    {
+        const uint32_t g = MAIN_RAM_BASE + uint32_t(*gd);
+        for (size_t o = 0; o + BS_SIZE <= size && !bs; o += 4)
+            if (u32(ram, o + BS_GAME_DATA) == g && u32(ram, o + BS_TYPE) <= BTL_TYPE_CAPTURE_DEMO
+                && u32(ram, o + BS_STYLE) <= BTL_STYLE_ROTATION && ram[o + BS_BADGES] <= 8
+                && ram[o + BS_CAPTURED_SLOT] <= 6 && ram[o + BS_MULTI_MODE] <= MULTI_WILD_MULTI
+                && int(u16(ram, o + BS_ZONE)) < ZONE_COUNT_MAX && ptrAt(ram, size, o + BS_PARTIES) != SIZE_MAX)
+                bs = o;
+        if (!bs)
+            return t;
+    }
+    const uint8_t* b = ram + *bs;
+    const uint32_t flags = u32(b, BS_FLAGS);
+    static const std::pair<uint32_t, const char*> flagNames[] = {
+        {SETUP_FLAG_FISHING, "Angeln"}, {SETUP_FLAG_LEGENDARY, "Legendär"}, {SETUP_FLAG_ROAMING, "Wanderer"},
+        {SETUP_FLAG_DREAM, "Traum"}, {SETUP_FLAG_DARK_GRASS, "dunkles Gras"}, {SETUP_FLAG_BOXES_FULL, "Boxen voll"},
+        {SETUP_FLAG_AMBUSH, "Hinterhalt"}, {SETUP_FLAG_NO_BLACKOUT, "ohne Ohnmacht"}, {SETUP_FLAG_N_POKEMON, "N"},
+        {SETUP_FLAG_EFFECT_ENCOUNTER, "Phänomen"}, {SETUP_FLAG_DISGUISED, "getarnt"}, {SETUP_FLAG_NO_BALLS, "keine Bälle"}};
+    std::string flagText;
+    for (const auto& [bit, name] : flagNames)
+        if (flags & bit)
+            flagText += std::string(flagText.empty() ? "" : ", ") + name;
+    const int zone = int(u16(b, BS_ZONE));
+    const NamePair* place = d ? d->mapLocation(zone) : nullptr;
+    t.result = int(u32(b, BS_RESULT));
+    char head[320];
+    std::snprintf(head, sizeof head,
+                  "%s 0x%08X: Art %u, Stil %u, Multi %u, Flags 0x%X%s%s%s, Zone %d%s%s%s, Ergebnis %d, Fangplatz %u",
+                  rest ? "Rest? BattleSetup" : "BattleSetup", unsigned(MAIN_RAM_BASE + *bs), unsigned(u32(b, BS_TYPE)),
+                  unsigned(u32(b, BS_STYLE)), unsigned(b[BS_MULTI_MODE]), unsigned(flags),
+                  flagText.empty() ? "" : " (", flagText.c_str(), flagText.empty() ? "" : ")", zone,
+                  place ? " (" : "", place ? place->de.c_str() : "", place ? ")" : "", t.result,
+                  unsigned(b[BS_CAPTURED_SLOT]));
+    t.text = head;
+    // Gegner (Team 1 und 3) mit KP aus den BattleMons
+    const std::vector<BattleMonStats> live = findBattleMons(ram, size, parties);
+    for (size_t slot : {size_t(1), size_t(3)})
+    {
+        const size_t at = ptrAt(ram, size, *bs + BS_PARTIES + 4 * slot);
+        if (at == SIZE_MAX)
+            continue;
+        const PartyCopy* p = partyAt(parties, at);
+        t.text += " | Team " + std::to_string(slot) + ":";
+        if (!p)
+        {
+            t.text += " ?";
+            continue;
+        }
+        for (int k = 0; k < p->count && k < 6; k++)
+        {
+            const PartyCopy::Mon& m = p->mons[size_t(k)];
+            if (!m.valid)
+            {
+                t.text += " (ungültig)";
+                continue;
+            }
+            const int species = int(u16(m.dec.data(), 0x08));
+            std::string name = d && species <= d->speciesCount() ? d->species[size_t(species)].de : "#" + std::to_string(species);
+            char buf[96];
+            std::snprintf(buf, sizeof buf, " %s Lv%u %x-%u-%u", name.c_str(), unsigned(m.dec[0x8C]),
+                          unsigned(m.key >> 32), unsigned((m.key >> 16) & 0xFFFF), unsigned(m.key & 0xFFFF));
+            t.text += buf;
+            for (const BattleMonStats& s : live)
+                if (s.key == m.key)
+                {
+                    t.text += " " + std::to_string(s.hp) + "/" + std::to_string(s.maxHp);
+                    break;
+                }
+            t.foes.push_back(m.key);
+        }
+    }
+    t.present = !rest;
+    return t;
 }
 
 class B2W2Module final : public GameModule
@@ -307,6 +395,16 @@ public:
     bool knowsBattleResult() const override { return false; }
 
     int starterMetLocation() const override { return 117; }   // Eventura City (Aspertia), Lv 5
+
+    BattleTrace battleTrace(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties,
+                            const GameData* d) const override
+    {
+        return traceBattle(ram, size, parties, d);
+    }
+    StoryLayout storyLayout() const override
+    {
+        return {EVENT_VARS, EVENT_VAR_FIRST, EVENT_VAR_COUNT, EVENT_FLAGS, EVENT_FLAG_COUNT};
+    }
 };
 
 } // namespace

@@ -49,14 +49,23 @@ constexpr size_t BAG_BLOCK = 0x18400;          // Beutel-Block im Spielstand (nu
 // BattleSetup (system/battle/battle_setup.h): Kampfart, Stil, Feld (Zone +0x12), party*[4], trainers*[4], GameData*,
 // Orden, Flags (BATTLE_SETUP_FLAG_*), Ergebnis, gefangener Platz
 constexpr size_t BS_TYPE = 0x00, BS_STYLE = 0x04, BS_ZONE = 0x12, BS_MULTI_MODE = 0x22, BS_PARTIES = 0x24,
-                 BS_TRAINERS = 0x48, BS_GAME_DATA = 0x70, BS_FLAGS = 0x9C, BS_SIZE = 0xB0;
+                 BS_TRAINERS = 0x48, BS_GAME_DATA = 0x70, BS_BADGES = 0x98, BS_FLAGS = 0x9C, BS_RESULT = 0xA8,
+                 BS_CAPTURED_SLOT = 0xAC, BS_SIZE = 0xB0;
+// BattleSetup.result (Decomp battle/battle_result.h BATTLE_RESULT_*) – andere Nummern als Platin (battle::Result)
+constexpr uint32_t BATTLE_RESULT_DEFEAT = 0, BATTLE_RESULT_VICTORY = 1, BATTLE_RESULT_DRAW = 2, BATTLE_RESULT_FLEE = 3,
+                   BATTLE_RESULT_FLEE_FOE = 4, BATTLE_RESULT_CAPTURE = 5, BATTLE_RESULT_NOT_SET = 7;
 // BattleFieldSituation.multiMode: 3 = mit Partner gegen zwei Trainer, 4 = allein gegen zwei Trainer, 5 = mit Partner
 // gegen zwei Wilde (die Gegner stehen dann in party[1] und party[3], der Partner in party[2])
 constexpr uint8_t MULTI_TRAINER_2V2 = 3, MULTI_TRAINER_1V2 = 4, MULTI_WILD_MULTI = 5;
 constexpr uint32_t BTL_TYPE_WILD = 0, BTL_TYPE_TRAINER = 1, BTL_TYPE_FACILITY = 2, BTL_TYPE_COMM = 3,
                    BTL_TYPE_CAPTURE_DEMO = 4;
 constexpr uint32_t BTL_STYLE_SINGLE = 0, BTL_STYLE_ROTATION = 3;
-constexpr uint32_t SETUP_FLAG_LEGENDARY = 1u << 2, SETUP_FLAG_ROAMING = 1u << 3;
+// BattleSetup.flags (BATTLE_SETUP_FLAG_*, system/battle/battle_setup.h)
+constexpr uint32_t SETUP_FLAG_FISHING = 1u << 0, SETUP_FLAG_LEGENDARY = 1u << 2, SETUP_FLAG_ROAMING = 1u << 3,
+                   SETUP_FLAG_DREAM = 1u << 4, SETUP_FLAG_DARK_GRASS = 1u << 5, SETUP_FLAG_BOXES_FULL = 1u << 6,
+                   SETUP_FLAG_AMBUSH = 1u << 7, SETUP_FLAG_NO_BLACKOUT = 1u << 8, SETUP_FLAG_N_POKEMON = 1u << 13,
+                   SETUP_FLAG_EFFECT_ENCOUNTER = 1u << 14, SETUP_FLAG_DISGUISED = 1u << 15,
+                   SETUP_FLAG_NO_BALLS = 1u << 16;
 // BattleMon (battle/battle_pokemon_param.h, 0x1F8 Byte): +0 PartyPkm* (Pokémon in einer Kampf-Kopie), +0xC Art,
 // +0xE KP max, +0x10 KP, +0x18 Level
 constexpr size_t BM_SRC = 0x00, BM_SPECIES = 0x0C, BM_MAX_HP = 0x0E, BM_HP = 0x10, BM_LEVEL = 0x18, BM_SIZE = 0x1F8;

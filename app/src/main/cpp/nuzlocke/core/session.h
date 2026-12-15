@@ -26,6 +26,7 @@
 
 #include "nuzlocke/core/battle.h"
 #include "nuzlocke/core/locator.h"
+#include "nuzlocke/core/recorder.h"
 #include "nuzlocke/core/run_state.h"
 
 namespace nuzlocke {
@@ -61,6 +62,10 @@ public:
     // Fehlersuche: Hängt der Live-Stand ≈ 5 s bzw. 15 s, speichert der Worker die RAM-Kopie in diesen Ordner
     // (auto-kein-stand-<Frame>.bin, höchstens 4 pro Programmstart). Leer = aus.
     void setDiagnosticsDir(const std::string& dir);
+    // Forschung (Entwickler → Mitschnitt, recorder.h): Kampf-Struktur und Skript-Flags ins Log, Dumps in den Ordner
+    // von setDiagnosticsDir. Aus jedem Thread; aus = Standard.
+    void setRecording(bool on) { recording.store(on, std::memory_order_relaxed); }
+    bool isRecording() const { return recording.load(std::memory_order_relaxed); }
 
     // Laufendes Spiel (moduleForCode zum Spielcode der ROM; nullptr = nicht unterstützt → keine Suche). Billig, darf
     // aus jedem Thread kommen, auch aus dem Emu-Thread. Beim Wechsel fängt der Worker neu an (Suche, Kampf, Daten).
@@ -125,6 +130,9 @@ private:
     std::atomic<uint64_t> liveRev{0};
     std::string diagDir;
     int dumpsLeft = 4;                         // nur im Worker
+    std::atomic<bool> recording{false};
+    bool recorderOn = false;                   // nur im Worker
+    Recorder recorder;                         // nur im Worker
 
     std::shared_ptr<const GameData> gameData;  // Daten zum Spiel des Workers (vom dataProvider)
     DataProvider dataProvider;

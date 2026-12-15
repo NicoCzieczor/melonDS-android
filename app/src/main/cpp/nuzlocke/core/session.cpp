@@ -122,6 +122,28 @@ void Session::workerLoop()
             dumpDir = diagDir;
         }
 
+        // Mitschnitt für die Forschung (liest den RAM-Puffer, also vor der Rückgabe)
+        if (recording.load(std::memory_order_relaxed))
+        {
+            if (!recorderOn)
+                Log::write("Mitschnitt an – Spiel " + workerGame->key() + (dumpDir.empty() ? ", ohne Dumps" : ", Dumps nach " + dumpDir));
+            recorderOn = true;
+            std::shared_ptr<const GameData> data;
+            {
+                std::lock_guard<std::mutex> lock(liveMutex);
+                data = gameData;
+            }
+            const std::shared_ptr<const LiveSave> live = locator->save();
+            recorder.update(*workerGame, data.get(), ramCopy.data(), ramCopy.size(), locator->parties(), live.get(),
+                            ramFrame, dumpDir);
+        }
+        else if (recorderOn)
+        {
+            recorderOn = false;
+            recorder.reset();
+            Log::write("Mitschnitt aus");
+        }
+
         // Fehlersuche: hängt der Stand, die RAM-Kopie für die Auswertung ohne Emulator sichern (Datei schreiben ist
         // hier im Worker erlaubt – nie im Emu-Thread)
         const int stuck = locator->unstableReads();
@@ -153,6 +175,7 @@ void Session::switchGame(const GameModule* to)
     endedBattle.reset();
     loggedBattle.reset();
     trackedSave.reset();
+    recorder.reset();
     {
         std::lock_guard<std::mutex> lock(liveMutex);
         gameData.reset();   // die passenden holt der Worker beim nächsten Lesen
