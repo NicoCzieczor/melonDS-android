@@ -57,19 +57,28 @@ bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<Part
     if (cur)
     {
         if (act && sameAs(act->battle, *cur))
+        {
             missed = 0;
+            // S2/W2: das Ergebnis steht schon im laufenden Kampf – das letzte eindeutige gilt (ein Sieg ist z. B. nur
+            // zu sehen, solange die Gegner-KP noch da sind)
+            if (act->rawResult & 7)
+                activeResult = act->rawResult & 7;
+        }
         else
         {
-            // Rest der Struktur mit Ergebnis? Dann ist der Kampf sicher vorbei, sonst erst nach END_AFTER Lesevorgängen
-            int result = battle::Unknown;
+            // Rest der Struktur mit Ergebnis? Dann ist der Kampf sicher vorbei, sonst erst nach END_AFTER Lesevorgängen.
+            // Ohne Rest gilt das Ergebnis, das im laufenden Kampf zu sehen war (S2/W2).
+            // Das Ergebnis aus dem laufenden Kampf beendet ihn nicht sofort – ein einzelner Lesevorgang ohne Struktur
+            // (halb verschlüsseltes Team) hieße sonst zweimal derselbe Kampf.
+            int rest = battle::Unknown;
             for (const BattleCandidate& c : cands)
                 if (sameAs(c.battle, *cur) && (c.rawResult & 7))
-                    result = c.rawResult & 7;
-            if (result != battle::Unknown || ++missed >= END_AFTER || (act && !sameAs(act->battle, *cur)))
+                    rest = c.rawResult & 7;
+            if (rest != battle::Unknown || ++missed >= END_AFTER || (act && !sameAs(act->battle, *cur)))
             {
                 auto done = std::make_shared<LiveBattle>(*cur);
                 done->ended = true;
-                done->result = result;
+                done->result = rest != battle::Unknown ? rest : activeResult;
                 justEnded = std::move(done);
                 cur.reset();
                 missed = 0;
@@ -85,6 +94,7 @@ bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<Part
             cur = std::make_shared<const LiveBattle>(act->battle);
             pending.reset();
             missed = 0;
+            activeResult = act->rawResult & 7;
             changed = true;
         }
         else

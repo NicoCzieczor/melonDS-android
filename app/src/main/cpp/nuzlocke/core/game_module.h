@@ -100,7 +100,7 @@ public:
     virtual std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size,
                                                      const std::vector<PartyCopy>& parties) const = 0;
     // Weiß das Modul, wie ein Kampf ausging (gefangen, geflohen …)? Nur dann zeichnet der Run Begegnungen auf
-    // (Erstbegegnung, gesperrte Familien). S2/W2: noch nicht (das Spiel löscht das Ergebnis sofort).
+    // (Erstbegegnung, gesperrte Familien). Platin und S2/W2: ja.
     virtual bool knowsBattleResult() const = 0;
 
     // --- Run ---

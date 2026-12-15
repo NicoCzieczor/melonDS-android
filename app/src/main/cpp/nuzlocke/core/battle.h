@@ -86,6 +86,7 @@ private:
     const GameModule* game;
     std::shared_ptr<const LiveBattle> cur, justEnded, pending;
     int missed = 0;                  // Lesevorgänge in Folge ohne den laufenden Kampf
+    int activeResult = 0;            // letztes eindeutiges Ergebnis im laufenden Kampf (battle::Result; S2/W2)
     uint64_t lastSig = 0;            // Fingerabdruck der Team-Strukturen beim letzten Suchen
     bool haveSig = false;
 };
@@ -95,7 +96,9 @@ struct BattleCandidate
 {
     LiveBattle battle;
     bool active = false;
-    int rawResult = 0;               // Ergebnis-Feld roh (Bits 0–2 = battle::Result)
+    // Ergebnis (Bits 0–2 = battle::Result): Platin im Rest nach dem Kampf (Feld roh), S2/W2 schon im laufenden Kampf
+    // (übersetzt, 0 = steht noch nicht fest)
+    int rawResult = 0;
 };
 
 } // namespace nuzlocke

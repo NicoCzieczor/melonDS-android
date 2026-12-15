@@ -16,8 +16,9 @@
 //    Kampfsystems führen die KP NICHT live – die stehen in den BattleMons (je Pokémon im Kampf, +0 Zeiger auf das
 //    Pokémon in einer Kampf-Kopie → Schlüssel). Der Locator mischt deshalb keine Kampf-Kopien ein, sondern setzt KP,
 //    KP max und Level aus den BattleMons ins Team (battleMonStats). Nach dem Kampf übernimmt der Spielstand das
-//    Ergebnis (K.O. = 0 KP) wie bei Platin. Wie der Kampf ausging, steht nirgends mehr (BattleSetup wird sofort
-//    überschrieben) → Begegnungen zeichnet dieses Modul noch nicht auf (knowsBattleResult).
+//    Ergebnis (K.O. = 0 KP) wie bei Platin. Das BattleSetup ist nach dem Kampf sofort weg, sein Ergebnis-Feld steht
+//    aber kurz vorher schon fest (Fang, Flucht …; Sieg = alle Gegner 0 KP) → findBattles meldet es im laufenden
+//    Kampf, BattleWatch merkt es sich (Mitschnitt 15.12.2026, CLAUDE.md 8.5).
 //
 // Kein Qt, kein melonDS.
 
@@ -54,6 +55,9 @@ constexpr size_t BS_TYPE = 0x00, BS_STYLE = 0x04, BS_ZONE = 0x12, BS_MULTI_MODE 
 // BattleSetup.result (Decomp battle/battle_result.h BATTLE_RESULT_*) – andere Nummern als Platin (battle::Result)
 constexpr uint32_t BATTLE_RESULT_DEFEAT = 0, BATTLE_RESULT_VICTORY = 1, BATTLE_RESULT_DRAW = 2, BATTLE_RESULT_FLEE = 3,
                    BATTLE_RESULT_FLEE_FOE = 4, BATTLE_RESULT_CAPTURE = 5, BATTLE_RESULT_NOT_SET = 7;
+// Zone aller Verborgenen Lichtungen (pokebw2 generated/zones.txt ZONE_HIDDEN_GROTTO) – Kämpfe dort sind frei wie Statics
+// (Nico 15.12.2026)
+constexpr int ZONE_HIDDEN_GROTTO = 518;
 // BattleFieldSituation.multiMode: 3 = mit Partner gegen zwei Trainer, 4 = allein gegen zwei Trainer, 5 = mit Partner
 // gegen zwei Wilde (die Gegner stehen dann in party[1] und party[3], der Partner in party[2])
 constexpr uint8_t MULTI_TRAINER_2V2 = 3, MULTI_TRAINER_1V2 = 4, MULTI_WILD_MULTI = 5;

@@ -94,6 +94,24 @@ uint32_t battleTypeBits(uint32_t type, uint32_t style, uint32_t flags, uint8_t m
     return bits;
 }
 
+// BattleSetup.result (BATTLE_RESULT_*) im laufenden Kampf → PokéHub-Ergebnis (battle::Result), Unknown = noch offen.
+// „Sieg“ (1) steht schon ab Kampfbeginn drin – zählt nur, wenn alle Gegner besiegt sind (allFainted wird nur dann
+// ausgerechnet, kostet einen Durchlauf über den RAM).
+template <typename F>
+int battleResult(uint32_t result, F allFainted)
+{
+    switch (result)
+    {
+    case BATTLE_RESULT_DEFEAT: return battle::Lose;
+    case BATTLE_RESULT_VICTORY: return allFainted() ? battle::Win : battle::Unknown;
+    case BATTLE_RESULT_DRAW: return battle::Draw;
+    case BATTLE_RESULT_FLEE: return battle::PlayerFled;
+    case BATTLE_RESULT_FLEE_FOE: return battle::EnemyFled;
+    case BATTLE_RESULT_CAPTURE: return battle::Captured;
+    default: return battle::Unknown;
+    }
+}
+
 // Mitschnitt (GameModule::battleTrace): BattleSetup roh als eine Log-Zeile. Findet findBattleSetup nichts, wird nach
 // einem Rest gesucht (zeigt noch auf die GameData, Kampfart/Stil/Orden/Fangplatz glaubhaft) – „Rest?“ im Text.
 BattleTrace traceBattle(const uint8_t* ram, size_t size, const std::vector<PartyCopy>& parties, const GameData* d)
@@ -357,9 +375,14 @@ public:
         const uint32_t flags = u32(b, BS_FLAGS);
         const uint8_t multiMode = b[BS_MULTI_MODE];
         lb.type = battleTypeBits(u32(b, BS_TYPE), u32(b, BS_STYLE), flags, multiMode);
-        lb.status = (flags & SETUP_FLAG_LEGENDARY) ? battle::STATUS_LEGENDARY : 0;
         const int zone = int(u16(b, BS_ZONE));
         lb.map = zone < ZONE_COUNT_MAX ? zone : -1;
+        // Wie ein Static (beim Erhalten frei, CLAUDE.md 10.1): Legendäre, N's Pokémon, Traum-Pokémon, als Item getarnte
+        // (Skript-Kämpfe) und alles in einer Verborgenen Lichtung. Angeln und Phänomene (rauschendes Gras, Staubwolke,
+        // Wasserblasen, Flugschatten) zählen normal (Nico 15.12.2026).
+        if ((flags & (SETUP_FLAG_LEGENDARY | SETUP_FLAG_N_POKEMON | SETUP_FLAG_DREAM | SETUP_FLAG_DISGUISED))
+            || zone == ZONE_HIDDEN_GROTTO)
+            lb.status |= battle::STATUS_LEGENDARY;
         for (size_t t = 0; t < 4; t++)
         {
             const size_t tr = ptrAt(ram, size, *bs + BS_TRAINERS + 4 * t, 4);
@@ -367,6 +390,7 @@ public:
             lb.trainers[t] = id < 0x10000 ? int(id) : 0;
         }
         const PartyCopy* firstEnemy = nullptr;
+        std::vector<uint64_t> enemyKeys;
         auto addParty = [&](size_t slotPtr) {
             const size_t at = ptrAt(ram, size, *bs + slotPtr);
             const PartyCopy* p = at == SIZE_MAX ? nullptr : partyAt(parties, at);
@@ -380,6 +404,7 @@ public:
                     std::array<uint8_t, PK4_PARTY_SIZE> raw{};
                     std::memcpy(raw.data(), ram + p->offset + 8 + size_t(k) * PK5_PARTY_SIZE, PK5_PARTY_SIZE);
                     lb.enemies.push_back(raw);
+                    enemyKeys.push_back(p->mons[size_t(k)].key);
                     if (!lb.firstKey)
                         lb.firstKey = p->mons[size_t(k)].key;
                 }
@@ -387,12 +412,26 @@ public:
         addParty(BS_PARTIES + 4);                 // Gegner
         if (multiMode == MULTI_TRAINER_2V2 || multiMode == MULTI_TRAINER_1V2 || multiMode == MULTI_WILD_MULTI)
             addParty(BS_PARTIES + 12);            // zweiter Gegner auf Platz 3
-        // Das BattleSetup gibt es nur während des Kampfs; danach wird es sofort überschrieben – Ergebnis unbekannt
+        // Das BattleSetup gibt es nur während des Kampfs (danach sofort überschrieben, kein Rest wie bei Platin). Das
+        // Ergebnis steht aber schon drin, bevor es verschwindet (Mitschnitt 15.12.2026, CLAUDE.md 8.5): Fang ≈ 7 s
+        // vorher, Flucht ≈ 1 s. „Sieg“ steht von Anfang an drin → nur Sieg, wenn alle Gegner 0 KP haben. BattleWatch
+        // merkt sich das letzte eindeutige Ergebnis.
         c.active = true;
-        c.rawResult = 0;
+        c.rawResult = battleResult(u32(b, BS_RESULT), [&] {
+            if (enemyKeys.empty())
+                return false;
+            const std::vector<BattleMonStats> live = findBattleMons(ram, size, parties);
+            for (uint64_t k : enemyKeys)
+            {
+                auto it = std::find_if(live.begin(), live.end(), [&](const BattleMonStats& s) { return s.key == k; });
+                if (it == live.end() || it->hp != 0)
+                    return false;
+            }
+            return true;
+        });
         return {c};
     }
-    bool knowsBattleResult() const override { return false; }
+    bool knowsBattleResult() const override { return true; }
 
     int starterMetLocation() const override { return 117; }   // Eventura City (Aspertia), Lv 5
 
