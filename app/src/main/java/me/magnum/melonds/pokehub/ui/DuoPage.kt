@@ -149,9 +149,13 @@ fun DuoPage(entry: HubEntry, controller: PokeHubController) {
                     verticalArrangement = Arrangement.spacedBy(HubDims.gap),
                 ) {
                     val openRows: (List<String>) -> Unit = { ids -> s.pairs.open(ids, links) }
+                    // Verschiedene Spiele (Platin ↔ S2/W2): keine Paare – Grund vom Kern (duo::sameGame), auf jedem Reiter
+                    val mismatch = page.str("mismatch")
+                    if (mismatch.isNotEmpty())
+                        Text(text = mismatch, fontSize = 13.sp, color = HubColors.warning, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     when {
                         s.view == "team" -> TeamTab(s, page, status, controller)
-                        links == null -> Hint(
+                        links == null -> if (mismatch.isEmpty()) Hint(
                             if (page.obj("partner") == null) "Sobald dein Partner beigetreten ist, siehst du hier eure Paare."
                             else "Lade deinen Spielstand im Spiel („Weiter“) – dann erscheinen eure Paare."
                         )

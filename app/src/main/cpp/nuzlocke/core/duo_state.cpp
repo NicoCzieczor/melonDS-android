@@ -15,6 +15,11 @@ using json = nlohmann::json;
 
 namespace {
 
+// Höchste Artnummer aller unterstützten Spiele (S2/W2: 649) und höchste Box (S2/W2: 24 Boxen) – ob die Art im Spiel
+// des Lesers vorkommt, prüfen die Ansichten (validSpecies); hier fällt nur Unsinn weg
+constexpr int MAX_SPECIES = 649;
+constexpr int MAX_BOX = 23;
+
 const char* areaName(MonArea a)
 {
     switch (a)
@@ -101,7 +106,7 @@ std::optional<Mon> monFromJson(const json& j)
         return std::nullopt;
     Mon m;
     m.key = text(j, "key", 40);
-    m.species = num(j, "sp", 1, 493, 0);
+    m.species = num(j, "sp", 1, MAX_SPECIES, 0);
     if (!validKey(m.key) || !m.species)
         return std::nullopt;
     m.form = num(j, "form", 0, 31, 0);
@@ -112,7 +117,7 @@ std::optional<Mon> monFromJson(const json& j)
     m.egg = flag(j, "egg");
     m.own = !flag(j, "traded");
     m.area = oneOf(text(j, "area", 10), {"team", "box", "daycare", "none"}, "none");
-    m.box = num(j, "box", -1, 17, -1);
+    m.box = num(j, "box", -1, MAX_BOX, -1);
     m.slot = num(j, "slot", 0, 29, 0);
     m.met = num(j, "met", 0, 65535, 0);
     m.metLevel = num(j, "metLv", 0, 127, 0);
@@ -337,7 +342,7 @@ std::optional<Side> sideFromJson(const json& j)
                 s.mons.push_back(std::move(*m));
         }
     }
-    // Sperren: Vertreter und gesperrte Arten 1–493 (höchstens 20 je Sperre, 400 Sperren), Grund kurz und ohne
+    // Sperren: Vertreter und gesperrte Arten 1–MAX_SPECIES (höchstens 20 je Sperre, 400 Sperren), Grund kurz und ohne
     // Steuerzeichen (sonst leer); Unsinn fällt weg
     const auto blocked = j.find("blocked");
     if (blocked != j.end() && blocked->is_array())
@@ -346,12 +351,12 @@ std::optional<Side> sideFromJson(const json& j)
             if (s.blocked.size() >= 400 || !g.is_object())
                 break;
             BlockGroup bg;
-            bg.rep = num(g, "rep", 0, 493, 0);
+            bg.rep = num(g, "rep", 0, MAX_SPECIES, 0);
             bg.why = text(g, "why", 80);
             const auto covers = g.find("covers");
             if (covers != g.end() && covers->is_array())
                 for (const json& c : *covers)
-                    if (c.is_number_integer() && c.get<int>() >= 1 && c.get<int>() <= 493 && bg.covers.size() < 20)
+                    if (c.is_number_integer() && c.get<int>() >= 1 && c.get<int>() <= MAX_SPECIES && bg.covers.size() < 20)
                         bg.covers.push_back(c.get<int>());
             if (bg.rep >= 1 && !bg.covers.empty())
                 s.blocked.push_back(std::move(bg));
@@ -386,9 +391,16 @@ std::vector<soul::Entry> linkEntries(const Side& s)
     return out;
 }
 
+bool sameGame(const Shared& s)
+{
+    return !s.sides[0] || !s.sides[1] || s.sides[0]->game == s.sides[1]->game;
+}
+
 Links computeLinks(const Shared& s)
 {
     Links l;
+    if (!sameGame(s))
+        return l;   // verschiedene Spiele: Fangorte passen nicht zueinander → keine Paare, kein Soul-Link-Tod
     if (s.sides[0]) l.A = linkEntries(*s.sides[0]);
     if (s.sides[1]) l.B = linkEntries(*s.sides[1]);
     std::set<std::string> gone, shinies;

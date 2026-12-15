@@ -9,6 +9,7 @@
 #include "nuzlocke/core/duo_client.h"
 #include "nuzlocke/core/encounters.h"
 #include "nuzlocke/core/game_data.h"
+#include "nuzlocke/core/game_module.h"
 #include "nuzlocke/core/locator.h"
 #include "nuzlocke/core/pokedex.h"
 #include "nuzlocke/core/run_state.h"
@@ -927,14 +928,26 @@ json duoSide(const GameData& d, const duo::Side& s, int slot, const duo::LiveTea
 
 json duoPage(const GameData& d, const json& status, const duo::Shared& shared, int mySlot, const duo::LiveTeam* partnerLive)
 {
-    json out = {{"status", status}, {"mySlot", mySlot}, {"me", nullptr}, {"partner", nullptr}};
+    json out = {{"status", status}, {"mySlot", mySlot}, {"me", nullptr}, {"partner", nullptr}, {"mismatch", ""}};
     if (mySlot != 1 && mySlot != 2)
         return out;
     const int other = 3 - mySlot;
-    if (const auto& me = shared.sides[size_t(mySlot - 1)])
+    const auto& me = shared.sides[size_t(mySlot - 1)];
+    const auto& partner = shared.sides[size_t(other - 1)];
+    if (me)
         out["me"] = duoSide(d, *me, mySlot, nullptr);
-    if (const auto& partner = shared.sides[size_t(other - 1)])
+    if (partner)
         out["partner"] = duoSide(d, *partner, other, partnerLive);
+    // Verschiedene Spiele (Platin ↔ S2/W2): keine Paare – sagen, warum
+    if (!duo::sameGame(shared))
+    {
+        auto label = [](const std::string& key) {
+            return key == "platinum" ? std::string("Platin") : key == "b2w2" ? std::string("Schwarz 2 / Weiß 2") : key;
+        };
+        out["mismatch"] = (partner->name.empty() ? std::string("Dein Partner") : partner->name) + " spielt "
+                        + label(partner->game) + ", du " + label(me->game)
+                        + ". Soul Link geht nur, wenn ihr dasselbe Spiel spielt – bis dahin gibt es keine Paare.";
+    }
     return out;
 }
 
@@ -942,10 +955,12 @@ json duoPage(const GameData& d, const json& status, const duo::Shared& shared, i
 
 namespace {
 
-// Starter wie Hub hub-save.js: Fangort Route 201 (16), Lv 5, kein Ei-Ort
-bool duoStarter(const duo::Mon& m)
+// Starter wie Hub hub-save.js: Fangort des Starters (Platin 16 = Route 201, S2/W2 117 = Eventura City), Lv 5, kein
+// Ei-Ort. Spiel = das der Daten (Paare gibt es nur, wenn beide es spielen – duo::sameGame)
+bool duoStarter(const GameData& d, const duo::Mon& m)
 {
-    return m.met == 16 && m.metLevel == 5 && !m.eggMet;
+    const GameModule* game = moduleByKey(d.game);
+    return game && m.met == game->starterMetLocation() && m.metLevel == 5 && !m.eggMet;
 }
 
 std::string duoPlace(const GameData& d, int loc, bool starter)
@@ -993,7 +1008,7 @@ json duoChip(const GameData& d, const duo::Mon& m, int deadInPair = -1)
         {"dead", dead},
         {"linkDead", linkDead},
         {"where", duoWhere(m, dead, linkDead)},
-        {"place", duoPlace(d, m.eggMet ? m.eggMet : m.met, duoStarter(m))},
+        {"place", duoPlace(d, m.eggMet ? m.eggMet : m.met, duoStarter(d, m))},
     };
 }
 
@@ -1090,7 +1105,7 @@ std::optional<DuoView> duoView(const duo::Shared& shared, int mySlot)
         return std::nullopt;
     const auto& me = shared.sides[size_t(mySlot - 1)];
     const auto& partner = shared.sides[size_t(2 - mySlot)];
-    if (!me || !partner)
+    if (!me || !partner || !duo::sameGame(shared))
         return std::nullopt;
     DuoView v;
     v.me = &*me;
@@ -1291,7 +1306,7 @@ json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot)
         if (!dead && !meM.egg)
             acts.push_back(duoKillAct(d, meM, others, pn));
 
-        const bool starter = duoStarter(meM) && duoStarter(paM);
+        const bool starter = duoStarter(d, meM) && duoStarter(d, paM);
         json r = {
             {"type", shinyLink ? "shiny" : "pair"},
             {"state", state},
@@ -1357,7 +1372,7 @@ json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot)
             json r = {
                 {"type", "solo"},
                 {"state", todo ? "team" : m.fate == "dead" ? "dead" : "solo"},
-                {"loc", duoPlace(d, soul::encounterLocation(e), duoStarter(m))},
+                {"loc", duoPlace(d, soul::encounterLocation(e), duoStarter(d, m))},
                 {"src", ""},
                 {"srcText", ""},
                 {"me", own ? duoChip(d, m) : json(nullptr)},
@@ -1396,7 +1411,7 @@ json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot)
             json r = {
                 {"type", "ignored"},
                 {"state", "solo"},
-                {"loc", duoPlace(d, soul::encounterLocation(entry(i)), duoStarter(m))},
+                {"loc", duoPlace(d, soul::encounterLocation(entry(i)), duoStarter(d, m))},
                 {"src", ""},
                 {"srcText", ""},
                 {"me", own ? duoChip(d, m) : json(nullptr)},
@@ -1418,7 +1433,7 @@ json duoLinks(const GameData& d, const duo::Shared& shared, int mySlot)
         return c;
     };
     auto lv = [&](int i) { return "Lv " + std::to_string(mon(i).level) + " · "; };
-    auto placeOf = [&](int i) { return duoPlace(d, soul::encounterLocation(entry(i)), duoStarter(mon(i))); };
+    auto placeOf = [&](int i) { return duoPlace(d, soul::encounterLocation(entry(i)), duoStarter(d, mon(i))); };
     auto bySlot = [&](std::vector<int>& list) {
         std::stable_sort(list.begin(), list.end(), [&](int x, int y) { return teamSlot(x) < teamSlot(y); });
     };
@@ -1583,7 +1598,7 @@ json duoPick(const GameData& d, const duo::Shared& shared, int mySlot, const std
             continue;
         json c = duoChip(d, m);
         c["lock"] = lock;
-        std::string sub = duoPlace(d, soul::encounterLocation(e), duoStarter(m));
+        std::string sub = duoPlace(d, soul::encounterLocation(e), duoStarter(d, m));
         const auto pw = pairedWith.find(e.key);
         if (pw != pairedWith.end())
         {
@@ -1608,7 +1623,7 @@ json duoPick(const GameData& d, const duo::Shared& shared, int mySlot, const std
 
     json selfChip = duoChip(d, selfM);
     selfChip["mine"] = selfA == v.meIsA;
-    return {{"self", std::move(selfChip)}, {"loc", duoPlace(d, loc, duoStarter(selfM))}, {"current", std::move(cur)},
+    return {{"self", std::move(selfChip)}, {"loc", duoPlace(d, loc, duoStarter(d, selfM))}, {"current", std::move(cur)},
             {"groups", std::move(groups)}};
 }
 

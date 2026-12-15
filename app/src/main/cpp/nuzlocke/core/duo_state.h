@@ -35,7 +35,7 @@ namespace duo {
 
 inline constexpr const char* APP = "pokehub-emu";
 inline constexpr int VERSION = 1;
-inline constexpr size_t MAX_MONS = 1000;   // 6 + 18 × 30 + 2 = 548 im Spielstand, dazu Tote/Freigelassene
+inline constexpr size_t MAX_MONS = 1000;   // Platin 6 + 18 × 30 + 2 = 548, S2/W2 6 + 24 × 30 + 2 = 728, dazu Tote/Freigelassene
 
 struct Mon
 {
@@ -111,6 +111,9 @@ struct Links
     std::vector<std::pair<int, int>> shiny;      // Shiny-Links, die gerade gelten: Index in A, Index in B
     std::map<std::string, std::string> shinyOf;  // Schlüssel → Partner über den Shiny-Link (beide Richtungen)
 };
+// Spielen beide dasselbe Spiel (Side::game, S2 und W2 zählen als eins)? Fehlt eine Seite: true. Sonst gibt es keine
+// Paare (computeLinks leer) – Soul Link geht nur im selben Spiel.
+bool sameGame(const Shared& s);
 Links computeLinks(const Shared& s);
 
 // Alle Verknüpfungen (normale Paare + Shiny-Links) als Index-Paare in A/B

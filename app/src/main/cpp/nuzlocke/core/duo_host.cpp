@@ -206,7 +206,7 @@ Host::PartnerBlocks Host::partnerBlocks() const
     if (slot != 1 && slot != 2)
         return out;
     const auto& partner = client_->shared().sides[size_t(2 - slot)];
-    if (partner)
+    if (partner && duo::sameGame(client_->shared()))   // Sperren aus einem anderen Spiel gelten nicht
     {
         out.name = partner->name;
         out.blocked = partner->blocked;

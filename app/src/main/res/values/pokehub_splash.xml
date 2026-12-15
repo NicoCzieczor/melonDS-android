@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PokéHub Emu – erzeugt von tools/pokehub/gen-icon.mjs im Desktop-Fork, nicht von Hand ändern -->
+<resources>
+    <!-- Startbild: Mitte des Symbol-Hintergrunds -->
+    <color name="pokehub_splash_background">#FF161B3F</color>
+</resources>

@@ -582,11 +582,9 @@ void duoTick(long long nowMs)
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         host = g_duo;
+        data = g_data;   // Original-Daten des geladenen Spiels wie der Run-Worker (Seite enthält nur Nummern, keine Namen)
         code = g_gameCode[0];
     }
-    // Original-Daten wie der Run-Worker (Seite enthält nur Nummern, keine Namen). Vorerst nur Platin – mit Platin-Daten
-    // baut duo_host für S2/W2 keine eigene Seite (S2/W2 im Duo kommt in S2/W2 Phase 8 Teil 3).
-    data = originalData(kDefaultDataFile, kDefaultVariant);
     if (host)
         host->tick(nowMs, &g_sessions[0], data.get(), code);   // melonDS Android hat nur Instanz 0
 }

@@ -90,7 +90,8 @@ json routes(const GameData& d, const RunState* run, const SaveContents* live, co
 
 // ── Duo (Phase 7) ───────────────────────────────────────────────────────────────────────────────────────────────
 
-// Duo-Seite: { status (= duo::Client::status()), mySlot, me: Seite | null, partner: Seite | null }
+// Duo-Seite: { status (= duo::Client::status()), mySlot, me: Seite | null, partner: Seite | null, mismatch: Text, wenn
+// beide verschiedene Spiele spielen (dann keine Paare – duoLinks null), sonst leer }
 // Seite = { slot, name, tid, badges, champion, playTime, live, battle, team: [Pokémon], boxed, dead, gone }
 // Pokémon wie mon() (Felder für Kacheln und Steckbrief): key, nick, species, name, form, formName, sprite, female,
 // egg, level, hp, maxHp, fainted, gender, status, shiny, fromBattle, types, metLocation, eggLocation, metLevel,
