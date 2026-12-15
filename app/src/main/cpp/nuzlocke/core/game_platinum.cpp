@@ -302,7 +302,7 @@ std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size, const 
             for (int k = 0; k < p.count && k < 6; k++)
                 if (p.mons[size_t(k)].valid)
                 {
-                    std::array<uint8_t, PK4_PARTY_SIZE> raw{};
+                    std::array<uint8_t, PK_MAX_PARTY_SIZE> raw{};
                     std::memcpy(raw.data(), ram + p.offset + 8 + size_t(k) * PK4_PARTY_SIZE, PK4_PARTY_SIZE);
                     lb.enemies.push_back(raw);
                 }

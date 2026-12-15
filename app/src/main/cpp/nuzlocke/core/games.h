@@ -1,7 +1,8 @@
 // PokéHub Emu – Teil des melonDS-Forks, GPL-3.0
 //
 // Welches Pokémon-Spiel ist geladen? Erkennung am 4-stelligen Spielcode im ROM-Header (z. B. „CPUD“ = Platin, deutsch;
-// die ersten drei Zeichen = Spiel, das vierte = Sprache/Region). Daten (Pokédex, Fundorte …) gibt es je Spiel.
+// die ersten drei Zeichen = Spiel, das vierte = Sprache/Region). 3DS-Spiele an der Title-ID als 16 Hex-Ziffern
+// („000400000011C400“ = Omega Rubin). Daten (Pokédex, Fundorte …) gibt es je Spiel.
 
 #pragma once
 

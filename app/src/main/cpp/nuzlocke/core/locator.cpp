@@ -217,7 +217,7 @@ void Locator::putPartyWithBattleStats(const std::vector<PartyCopy>& parties, con
         const PartyCopy::Mon& m = save->mons[size_t(i)];
         if (!m.valid)
             continue;
-        std::array<uint8_t, PK4_PARTY_SIZE> dec = m.dec;
+        std::array<uint8_t, PK_MAX_PARTY_SIZE> dec = m.dec;
         for (const BattleMonStats& b : stats)
             if (b.key == m.key && b.maxHp >= 1 && b.maxHp <= 999 && b.hp >= 0 && b.hp <= b.maxHp && b.level >= 1
                 && b.level <= 100)

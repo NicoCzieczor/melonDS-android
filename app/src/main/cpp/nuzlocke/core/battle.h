@@ -56,9 +56,9 @@ struct LiveBattle
     int map = -1;                    // Karte (GameData::maps)
     int label = 0;                   // Ortsname (Nummer wie der Fangort)
     std::array<int, 4> trainers{};   // Trainer-IDs (Wildkampf: 0)
-    // Gegner-Pokémon roh wie im RAM (je 236 Byte, S2/W2 die ersten 220 – lesen mit partyMonSize(Daten)), Team 1, bei
+    // Gegner-Pokémon roh wie im RAM (Platin 236 Byte, S2/W2 220, ORAS 260 – lesen mit partyMonSize(Daten)), Team 1, bei
     // 2-gegen-2 danach Team 3
-    std::vector<std::array<uint8_t, PK4_PARTY_SIZE>> enemies;
+    std::vector<std::array<uint8_t, PK_MAX_PARTY_SIZE>> enemies;
     uint64_t firstKey = 0;           // Schlüssel des ersten Gegners (monKey) – erkennt denselben Kampf wieder
     bool ended = false;
     int result = battle::Unknown;    // nur wenn ended

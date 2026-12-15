@@ -8,7 +8,7 @@
 // GameModule ist eine abstrakte Klasse (wie ein Interface in Java): „= 0“ heißt, jedes Spiel muss die Funktion selbst
 // liefern. Je Spiel gibt es genau ein Modul-Objekt – statisch, lebt die ganze Laufzeit, ändert sich nie. Zeiger darauf
 // dürfen deshalb ohne Sperre zwischen Threads weitergegeben werden. Bisher: Platin (game_platinum.h), Schwarz 2 /
-// Weiß 2 (game_b2w2.h).
+// Weiß 2 (game_b2w2.h), Omega Rubin / Alpha Saphir (game_oras.h, 3DS: Spielcode = Title-ID in 16 Hex-Ziffern).
 //
 // Kein Qt, kein melonDS.
 
@@ -72,7 +72,7 @@ public:
                          std::vector<uint8_t>& storage) const = 0;
     // Lage der Team-Struktur relativ zum Spielstand (offset + partyOffset() = PartyCopy::offset)
     virtual size_t partyOffset() const = 0;
-    // Größe eines Team-Eintrags (Platin 236 Byte) – höchstens PK4_PARTY_SIZE (PartyCopy::Mon::dec)
+    // Größe eines Team-Eintrags (Platin 236, S2/W2 220, ORAS 260 Byte) – höchstens PK_MAX_PARTY_SIZE (PartyCopy::Mon::dec)
     virtual size_t partyMonSize() const = 0;
     // Team-Pokémon (entschlüsselt) sauber verschlüsselt an Platz slot der herauskopierten Kopie einsetzen
     virtual void putPartyMon(const uint8_t* decrypted, int slot, std::vector<uint8_t>& general) const = 0;
@@ -118,7 +118,7 @@ public:
     virtual StoryLayout storyLayout() const { return {}; }
 };
 
-// Modul zum Spielcode der ROM („CPUD“); nullptr = Spiel wird (noch) nicht unterstützt
+// Modul zum Spielcode der ROM („CPUD“, 3DS: Title-ID „000400000011C400“); nullptr = Spiel wird (noch) nicht unterstützt
 const GameModule* moduleForCode(const std::string& gameCode);
 // Modul zum Schlüssel („platinum“); nullptr = unbekannt
 const GameModule* moduleByKey(const std::string& key);

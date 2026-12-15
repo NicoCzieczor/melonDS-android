@@ -55,7 +55,7 @@ struct PartyCopy
     {
         bool valid = false;                          // entschlüsselbar, Art bekannt (Platin 1–493), Kampfwerte glaubhaft
         uint64_t key = 0;                            // PID, TID, SID (monKey)
-        std::array<uint8_t, PK4_PARTY_SIZE> dec{};   // entschlüsselt und sortiert (größtes Format; GameModule::partyMonSize)
+        std::array<uint8_t, PK_MAX_PARTY_SIZE> dec{};   // entschlüsselt und sortiert (größtes Format; GameModule::partyMonSize)
     };
     size_t offset = 0;               // Position der Kapazität im RAM
     int count = 0;
@@ -170,7 +170,7 @@ private:
     // Je Kopie: letzte Spielzeit, Lesevorgang der letzten Änderung (0 = nie gesehen) und des letzten Funds
     struct Track { PlayTime playTime; uint64_t changed = 0, seen = 0; };
     // Je (Team-Struktur, Pokémon): letzter Inhalt und wann er sich zuletzt geändert hat
-    struct MonTrack { uint64_t hash = 0, changed = 0, seen = 0; std::array<uint8_t, PK4_PARTY_SIZE> dec{}; };
+    struct MonTrack { uint64_t hash = 0, changed = 0, seen = 0; std::array<uint8_t, PK_MAX_PARTY_SIZE> dec{}; };
 
     // Team des gewählten Spielstands, je Pokémon der neueste Stand aus allen Kopien → in general eingesetzt
     void mergeParty(const std::vector<PartyCopy>& parties, size_t saveHeader, std::vector<uint8_t>& general,

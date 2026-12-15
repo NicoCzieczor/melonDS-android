@@ -2,13 +2,14 @@
 
 #include "nuzlocke/core/game_module.h"
 #include "nuzlocke/core/game_b2w2.h"
+#include "nuzlocke/core/game_oras.h"
 #include "nuzlocke/core/game_platinum.h"
 
 namespace nuzlocke {
 
 const std::vector<const GameModule*>& allModules()
 {
-    static const std::vector<const GameModule*> modules = {&platinumModule(), &b2w2Module()};
+    static const std::vector<const GameModule*> modules = {&platinumModule(), &b2w2Module(), &orasModule()};
     return modules;
 }
 

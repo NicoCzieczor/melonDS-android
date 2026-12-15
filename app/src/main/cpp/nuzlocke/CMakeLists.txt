@@ -15,6 +15,7 @@ add_library(nuzlocke_core STATIC
     core/game_b2w2.cpp
     core/game_data.cpp
     core/game_module.cpp
+    core/game_oras.cpp
     core/game_platinum.cpp
     core/games.cpp
     core/hub_views.cpp
@@ -29,6 +30,7 @@ add_library(nuzlocke_core STATIC
     core/run_state.cpp
     core/save_block.cpp
     core/save_b2w2.cpp
+    core/save_oras.cpp
     core/session.cpp
     core/soul_link.cpp
     core/tracker.cpp
