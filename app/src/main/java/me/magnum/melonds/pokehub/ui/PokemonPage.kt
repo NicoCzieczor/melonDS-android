@@ -56,6 +56,7 @@ private class PokemonState {
     var moveTab by mutableStateOf("level")
     var female by mutableStateOf(false)          // weibliches Sprite (nur bei Pokémon mit Geschlechtsunterschied)
     val openMoves: SnapshotStateList<String> = mutableStateListOf()   // aufgeklappte Attacken („level:84“)
+    var shownGame: String? = null                // Spiel, für das die Form gewählt wurde
 }
 
 /** Pokémon-Seite mit vorgewählter Form ([form] = Index wie im Kern, -1 Grundform) und ♀-Sprite öffnen (Team-Details) */
@@ -95,8 +96,33 @@ fun moveCat(cat: String) = when (cat) {
 fun PokemonPage(entry: HubEntry, onOpenSpecies: (Int) -> Unit) {
     val s = entry.state("pokemon") { PokemonState() }
     val speciesId = entry.arg
+    val hub = LocalHubInfo.current
+    val controller = LocalHubController.current
+
+    // Daten gewechselt: Art gibt es im geladenen Spiel nicht (Victini → Platin) → Seite (und alles darüber) schließen;
+    // anderes Spiel → Grundform (Form-Nummern zählt jedes Spiel anders, Arceus: Platin hat „???“ mittendrin)
+    LaunchedEffect(hub.revision, hub.gameName, hub.speciesCount) {
+        if (hub.gameName.isEmpty() || hub.speciesCount == 0)
+            return@LaunchedEffect
+        if (speciesId > hub.speciesCount) {
+            val stack = controller?.stack ?: return@LaunchedEffect
+            val i = stack.indexOf(entry)
+            if (i > 0)
+                while (stack.size > i) stack.removeAt(stack.lastIndex)
+            return@LaunchedEffect
+        }
+        if (s.shownGame != null && s.shownGame != hub.gameName)
+            s.form = -1
+        s.shownGame = hub.gameName
+    }
+
     val infoJson by rememberView("speciesDetail", buildJsonObject { put("id", speciesId); put("form", s.form) })
-    val info = infoJson as? JsonObject ?: return
+    // Bis die Seite zu ist, den letzten gültigen Stand zeigen (sonst liefe alles auf ein leeres Objekt)
+    val fresh = (infoJson as? JsonObject)?.takeIf { it.containsKey("name") }
+    val last = remember { arrayOfNulls<JsonObject>(1) }
+    if (fresh != null)
+        last[0] = fresh
+    val info = fresh ?: last[0] ?: return
     val name = info.str("name")
 
     LaunchedEffect(name) { entry.title = name }

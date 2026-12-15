@@ -13,8 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,10 +44,9 @@ private class CatchState {
     var status by mutableStateOf("none")      // none, sleep (Schlaf/Eis), other (Paralyse/Gift/Brand)
     var level by mutableIntStateOf(20)
     var turn by mutableIntStateOf(1)
-    var firstTurn by mutableStateOf(false)
-    var dark by mutableStateOf(false)
-    var diving by mutableStateOf(false)
-    var caught by mutableStateOf(false)
+    /** Besondere Lagen (Schlüssel aus dem Kern: firstTurn, dark, diving, caught, Gen 5 darkGrass) */
+    val flags = mutableStateMapOf<String, Boolean>()
+    var dexCaught by mutableIntStateOf(0)     // Gen 5: gefangene Arten (Untergrenze der gewählten Stufe)
     var showSpecial by mutableStateOf(false)
 }
 
@@ -69,20 +70,35 @@ private fun throwsText(p: Double, n: Int): String = when {
 }
 
 /**
- * PokéHub Emu: Fangrate (Vorlage: CatchPage.qml, dort aus Hub Catchrate/). Gen-4-Formel exakt wie im Spiel, gerechnet
- * im Kern (views::catchChances, gegen den Hub-Code geprüft). Oben Pokémon, darunter die Kampflage, unten alle Bälle
- * nach Chance.
+ * PokéHub Emu: Fangrate (Vorlage: CatchPage.qml, dort aus Hub Catchrate/). Formel der Generation des Spiels exakt wie
+ * im Spiel (Gen 4 Platin, Gen 5 S2/W2 mit dunklem Gras und Kritischem Fang), gerechnet im Kern (views::catchChances).
+ * Die Schalter für besondere Lagen und die Auswahl „gefangene Arten“ kommen aus dem Kern. Oben Pokémon, darunter die
+ * Kampflage, unten alle Bälle nach Chance.
  */
 @Composable
 fun CatchPage(entry: HubEntry) {
     val s = entry.state("catch") { CatchState() }
+    val info = LocalHubInfo.current
+
+    // Anderes Spiel geladen, das die Art nicht hat (Victini gewählt, dann Platin) → neu wählen
+    LaunchedEffect(info.revision, info.speciesCount) {
+        if (info.speciesCount > 0 && s.speciesId > info.speciesCount)
+            s.speciesId = 0
+    }
+    val hasMon = s.speciesId > 0 && (info.speciesCount == 0 || s.speciesId <= info.speciesCount)
+
+    // Schalter und Stufen hängen nur am Spiel – eigene Abfrage, damit sie beim Umschalten nicht neu entstehen
+    val rulesJson by rememberView("catchChances", buildJsonObject { put("species", if (hasMon) s.speciesId else 0) })
+    val rules = (rulesJson as? JsonObject)?.takeIf { hasMon && it.containsKey("balls") }
+    val conditions = rules.arr("conditions").objects()
+    val dexSteps = rules.arr("dexSteps").objects().map { SegOption(it.int("value"), it.str("text")) }
 
     val resultJson by rememberView("catchChances", buildJsonObject {
-        put("species", s.speciesId); put("level", s.level); put("hp", s.hp); put("falseSwipe", s.falseSwipe)
-        put("status", s.status); put("firstTurn", s.firstTurn); put("dark", s.dark); put("diving", s.diving)
-        put("caught", s.caught); put("turn", s.turn)
+        put("species", if (hasMon) s.speciesId else 0); put("level", s.level); put("hp", s.hp); put("falseSwipe", s.falseSwipe)
+        put("status", s.status); put("turn", s.turn); put("dexCaught", s.dexCaught)
+        s.flags.forEach { (key, on) -> put(key, on) }
     })
-    val result = (resultJson as? JsonObject)?.takeIf { s.speciesId > 0 && it.containsKey("balls") }
+    val result = (resultJson as? JsonObject)?.takeIf { hasMon && it.containsKey("balls") }
     // nach Chance sortiert, bei Gleichstand in Spiel-Reihenfolge (sortedByDescending ist stabil)
     val balls = remember(result) {
         (result?.get("balls") as? JsonArray)?.mapNotNull { e ->
@@ -111,8 +127,8 @@ fun CatchPage(entry: HubEntry) {
             )
         }
 
-        if (s.speciesId > 0) {
-            BattleCard(s, result)
+        if (hasMon) {
+            BattleCard(s, result, rules, conditions, dexSteps)
             if (balls.isNotEmpty()) {
                 HubCard(kicker = "Bälle", sub = "Chance pro Wurf") {
                     balls.forEach { BallRow(it) }
@@ -123,7 +139,13 @@ fun CatchPage(entry: HubEntry) {
 }
 
 @Composable
-private fun BattleCard(s: CatchState, result: JsonObject?) {
+private fun BattleCard(
+    s: CatchState,
+    result: JsonObject?,
+    rules: JsonObject?,
+    conditions: List<JsonObject>,
+    dexSteps: List<SegOption<Int>>,
+) {
     HubCard(kicker = "Kampf") {
         Column {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -156,14 +178,40 @@ private fun BattleCard(s: CatchState, result: JsonObject?) {
             Stepper(label = "Runde", value = s.turn, from = 1, to = 99, onEdit = { s.turn = it }, modifier = Modifier.weight(1f))
         }
 
-        // Besondere Bälle – Bedingungen hinter einem Aufklapper (Nico: Optionen nicht alle offen zeigen)
-        MoreButton(text = "Besondere Bälle", open = s.showSpecial, onClick = { s.showSpecial = !s.showSpecial })
+        // Gen 5: gefangene Arten im Pokédex – macht den Kritischen Fang möglich (und das dunkle Gras leichter)
+        if (dexSteps.isNotEmpty()) {
+            Picker(
+                options = dexSteps,
+                current = s.dexCaught,
+                onPick = { s.dexCaught = it },
+                label = "Gefangene Arten im Pokédex",
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                text = if (s.dexCaught > 30) "Mit mehr Arten klappt öfter ein Kritischer Fang (nur ein Wackler)."
+                       else "Kritischer Fang erst ab 31 gefangenen Arten.",
+                fontSize = 11.sp,
+                color = HubColors.muted,
+            )
+        }
+
+        // Besondere Lagen – Bedingungen hinter einem Aufklapper (Nico: Optionen nicht alle offen zeigen)
+        MoreButton(
+            text = rules.str("conditionsTitle").ifEmpty { "Besondere Bälle" },
+            open = s.showSpecial,
+            onClick = { s.showSpecial = !s.showSpecial },
+        )
         if (s.showSpecial) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Toggle(label = "Erste Runde", hint = "Flottball ×4", checked = s.firstTurn, onToggle = { s.firstTurn = it })
-                Toggle(label = "Nachts oder in einer Höhle", hint = "Finsterball ×3,5", checked = s.dark, onToggle = { s.dark = it })
-                Toggle(label = "Surfen, Angeln oder unter Wasser", hint = "Tauchball ×3,5", checked = s.diving, onToggle = { s.diving = it })
-                Toggle(label = "Schon einmal gefangen", hint = "Wiederball ×3", checked = s.caught, onToggle = { s.caught = it })
+                conditions.forEach { c ->
+                    val key = c.str("key")
+                    Toggle(
+                        label = c.str("label"),
+                        hint = c.str("hint"),
+                        checked = s.flags[key] == true,
+                        onToggle = { s.flags[key] = it },
+                    )
+                }
             }
         }
     }

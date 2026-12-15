@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -48,9 +52,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import me.magnum.melonds.pokehub.PokeHubNative
 import kotlin.math.roundToInt
 
-/** Eine Seite des Kampfs (Angreifer oder Verteidiger). Stufen: [stagePhys] = Ang. bzw. Vert., [stageSpec] = Sp.Ang. bzw. Sp.Vert. */
+/**
+ * Eine Seite des Kampfs (Angreifer oder Verteidiger). Stufen: [stagePhys] = Ang. bzw. Vert., [stageSpec] = Sp.Ang. bzw.
+ * Sp.Vert.; [stageFoeAtk] nur beim Verteidiger = sein Angriff (Schmarotzer greift damit an).
+ */
 private class DamageSide(val defender: Boolean) {
     val picker = MonPickerState()
     var species by mutableIntStateOf(0)
@@ -64,6 +72,7 @@ private class DamageSide(val defender: Boolean) {
     var stagePhys by mutableIntStateOf(0)
     var stageSpec by mutableIntStateOf(0)
     var stageSpe by mutableIntStateOf(0)
+    var stageFoeAtk by mutableIntStateOf(0)
     var par by mutableStateOf(false)
     var showMore by mutableStateOf(false)
 
@@ -84,6 +93,7 @@ private class DamageSide(val defender: Boolean) {
         putJsonArray("ev") { ev.forEach { add(it) } }
         put(if (defender) "stageDef" else "stageAtk", stagePhys)
         put(if (defender) "stageSpD" else "stageSpA", stageSpec)
+        if (defender) put("stageAtk", stageFoeAtk)
         put("stageSpe", stageSpe)
         put("ability", ability); put("item", item); put("par", par)
     }
@@ -102,6 +112,7 @@ private class DamageState {
     var burn by mutableStateOf(false)
     var screens by mutableStateOf(false)
     var pinch by mutableStateOf(false)
+    var shownGame: String? = null                    // Spiel, für das die Formen gewählt wurden
 }
 
 /** Fähigkeit in der Auswahl; [pinch] = Typ-Key, den sie bei wenig KP stärkt („fire“ bei Großbrand), sonst leer */
@@ -140,18 +151,48 @@ private fun natureOptions(): List<SegOption<Int>> {
 }
 
 /**
- * PokéHub Emu: Schadensrechner (Vorlage: DamagePage.qml, dort aus Hub DamageCalc/). Gen-4-Formel aus dem Kern
- * (views::damage, gegen den echten Hub-Code geprüft). Aufbau: Angreifer → Attacke → Verteidiger → Kampf → Ergebnis;
- * unten eine feste Kurzfassung, die beim Ändern der Werte oben sichtbar bleibt.
+ * PokéHub Emu: Schadensrechner (Vorlage: DamagePage.qml, dort aus Hub DamageCalc/). Formel der Generation des Spiels
+ * (Gen 4 Platin, Gen 5 S2/W2) aus dem Kern (views::damage, gegen den echten Hub-Code geprüft). Welche Werte eine
+ * Attacke benutzt (Schmarotzer: Angriff des Ziels, Psychoschock: Verteidigung), sagt der Kern (atkStat/defStat).
+ * Aufbau: Angreifer → Attacke → Verteidiger → Kampf → Ergebnis; unten eine feste Kurzfassung, die beim Ändern der Werte
+ * oben sichtbar bleibt.
  */
 @Composable
 fun DamagePage(entry: HubEntry) {
     val s = entry.state("damage") { DamageState() }
     val types = LocalHubTypes.current
     val scope = rememberCoroutineScope()
+    val info = LocalHubInfo.current
+
+    // Daten gewechselt (anderes Spiel oder Original ↔ ROM): Gewähltes an die neuen Daten anpassen (wie DamagePage.qml)
+    LaunchedEffect(info.revision, info.gameName, info.speciesCount) {
+        if (info.gameName.isEmpty() || info.speciesCount == 0)
+            return@LaunchedEffect
+        val otherGame = s.shownGame != null && s.shownGame != info.gameName
+        s.shownGame = info.gameName
+        // Arten, die es im Spiel nicht gibt (Victini → Platin), neu wählen; Form-Nummern zählt jedes Spiel anders
+        for (side in listOf(s.atk, s.def)) {
+            if (side.species > info.speciesCount) side.choose(0)
+            else if (otherGame) side.form = -1
+        }
+        // Attacke mit den neuen Werten (Typ/Stärke können in der ROM anders sein); gibt es sie nicht → neu wählen
+        val m = s.move ?: return@LaunchedEffect
+        val fresh = withContext(Dispatchers.Default) {
+            runCatching { Json.parseToJsonElement(PokeHubNative.viewJson("damageMove", "{\"id\":${m.int("id")}}")) as? JsonObject }.getOrNull()
+        } ?: return@LaunchedEffect
+        if (fresh.int("id") > 0) {
+            s.move = fresh
+        } else {
+            s.move = null
+            s.pickingMove = true
+        }
+    }
 
     val move = s.move
     val physical = move?.str("cat")?.let { it == "phys" } ?: true
+    // Werte, die in die Rechnung gehen: atk | spa | foeAtk (Angriff des Ziels) bzw. def | spd
+    val atkStat = move?.str("atkStat")?.ifEmpty { null } ?: if (physical) "atk" else "spa"
+    val defStat = move?.str("defStat")?.ifEmpty { null } ?: if (physical) "def" else "spd"
     val atkAbilities = abilityOptions(s.atk)
     val defAbilities = abilityOptions(s.def)
     val atkAbility = effectiveAbility(atkAbilities, s.atk.ability)
@@ -184,11 +225,11 @@ fun DamagePage(entry: HubEntry) {
             verticalArrangement = Arrangement.spacedBy(HubDims.gap),
         ) {
             HubCard(kicker = "Angreifer") {
-                SideCard(s.atk, physical, atkAbilities, atkAbility, result, s)
+                SideCard(s.atk, atkStat, atkAbilities, atkAbility, result, s)
             }
             MoveCard(s)
             HubCard(kicker = "Verteidiger") {
-                SideCard(s.def, physical, defAbilities, defAbility, result, s)
+                SideCard(s.def, defStat, defAbilities, defAbility, result, s)
             }
             HubCard(kicker = "Kampf") {
                 Segmented(options = WEATHER, current = s.weather, onPick = { s.weather = it }, fill = true)
@@ -233,10 +274,11 @@ fun DamagePage(entry: HubEntry) {
 
 // ── Angreifer / Verteidiger ─────────────────────────────────────────────────────────────────────────────────────
 
+/** [stat]: Wert, der von dieser Seite in die Rechnung geht – atk | spa | foeAtk (Angreifer), def | spd (Verteidiger) */
 @Composable
 private fun SideCard(
     side: DamageSide,
-    physical: Boolean,
+    stat: String,
     abilities: List<AbilityOption>,
     ability: String,
     result: JsonObject?,
@@ -255,20 +297,28 @@ private fun SideCard(
     val def = side.defender
     val items = itemOptions(side)
     val natures = natureOptions()
-    // Werte-Nummern: 0 KP, 1 Ang, 2 Vert, 3 Init (Index 5 hier), 3 Sp.Ang, 4 Sp.Vert, 5 Init
-    val stat = if (def) (if (physical) 2 else 4) else (if (physical) 1 else 3)
-    val statName = if (def) (if (physical) "Vert." else "Sp.Vert.") else (if (physical) "Ang." else "Sp.Ang.")
+    // Items, die es im geladenen Spiel nicht gibt (Juwel, Evolith in Platin) → „Kein Item“
+    LaunchedEffect(items) {
+        if (side.item.isNotEmpty() && items.isNotEmpty() && items.none { it.value == side.item })
+            side.item = ""
+    }
+    // Schmarotzer: Stufe, IV und EV kommen vom Angriff des Ziels
+    val foe = stat == "foeAtk"
+    val phys = stat == "atk" || stat == "def" || foe
+    // Werte-Nummern: 0 KP, 1 Ang, 2 Vert, 3 Sp.Ang, 4 Sp.Vert, 5 Init
+    val statIndex = when (stat) { "def" -> 2; "spa" -> 3; "spd" -> 4; else -> 1 }
+    val statName = when (stat) { "foeAtk" -> "Ziel Ang."; "atk" -> "Ang."; "spa" -> "Sp.Ang."; "def" -> "Vert."; else -> "Sp.Vert." }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StepperRow {
             Stepper(label = "Level", value = side.level, from = 1, to = 100, onEdit = { side.level = it }, modifier = Modifier.weight(1f))
             Stepper(
-                label = "$statName-Stufe",
-                value = if (physical) side.stagePhys else side.stageSpec,
+                label = if (foe) "Ang.-Stufe Ziel" else "$statName-Stufe",
+                value = if (foe) s.def.stageFoeAtk else if (phys) side.stagePhys else side.stageSpec,
                 from = -6,
                 to = 6,
                 signed = true,
-                onEdit = { if (physical) side.stagePhys = it else side.stageSpec = it },
+                onEdit = { if (foe) s.def.stageFoeAtk = it else if (phys) side.stagePhys = it else side.stageSpec = it },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -298,7 +348,7 @@ private fun SideCard(
         if (side.showMore) {
             Picker(options = natures, current = side.nature, onPick = { side.nature = it }, label = "Wesen")
             if (def) IvEvRow(side, 0, "KP")
-            IvEvRow(side, stat, statName)
+            IvEvRow(if (foe) s.def else side, statIndex, statName)
             IvEvRow(side, 5, "Init.")
             StepperRow {
                 Stepper(
@@ -514,6 +564,7 @@ private fun ResultDetails(r: JsonObject) {
     )
     val notes = buildList {
         add(r.str("effText") + if (r.bool("stab")) " · mit STAB" else "")
+        r.str("moveNote").let { if (it.isNotEmpty()) add(it) }
         r.str("immuneBy").let { if (it.isNotEmpty()) add("Immun durch $it") }
         r.str("firstOnly").let { if (it.isNotEmpty()) add(it) }
         if (((r["fixed"] as? JsonPrimitive)?.intOrNull ?: -1) >= 0) add("Fester Schaden")

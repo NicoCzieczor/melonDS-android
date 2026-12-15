@@ -94,6 +94,20 @@ fun RoutesPage(entry: HubEntry, controller: PokeHubController) {
     }
     val c = HubColors
 
+    // Spiel ohne Ortsliste (S2/W2): Erstbegegnungen gibt es dort noch nicht – ehrlich sagen statt leerer Bilanz
+    if (page != null && rows.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(horizontal = HubDims.pad * 2), contentAlignment = Alignment.Center) {
+            Text(
+                text = "Für " + LocalHubInfo.current.gameName.ifEmpty { "dieses Spiel" } +
+                    " gibt es die Begegnungen noch nicht. Fänge, Tode und Run laufen trotzdem mit.",
+                fontSize = 14.sp,
+                color = c.muted,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),

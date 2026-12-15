@@ -59,10 +59,13 @@ fun MonPicker(
 ) {
     val types = LocalHubTypes.current
     val focusManager = LocalFocusManager.current
-    val picking = state.picking || speciesId == 0
+    // Gibt es die Art im geladenen Spiel? (Victini gewählt, dann Platin geladen → nein → Suche)
+    val count = LocalHubInfo.current.speciesCount
+    val exists = speciesId > 0 && (count == 0 || speciesId <= count)
+    val picking = state.picking || !exists
 
-    val infoJson by rememberView("speciesDetail", buildJsonObject { put("id", speciesId); put("form", form) })
-    val info = (infoJson as? JsonObject)?.takeIf { speciesId > 0 && it.containsKey("name") }
+    val infoJson by rememberView("speciesDetail", buildJsonObject { put("id", if (exists) speciesId else 0); put("form", form) })
+    val info = (infoJson as? JsonObject)?.takeIf { exists && it.containsKey("name") }
 
     fun stopPicking() {
         state.picking = false
