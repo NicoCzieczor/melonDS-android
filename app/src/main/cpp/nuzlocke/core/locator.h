@@ -173,6 +173,8 @@ private:
     struct Track { PlayTime playTime; uint64_t changed = 0, seen = 0; };
     // Je (Team-Struktur, Pokémon): letzter Inhalt und wann er sich zuletzt geändert hat
     struct MonTrack { uint64_t hash = 0, changed = 0, seen = 0; std::array<uint8_t, PK_MAX_PARTY_SIZE> dec{}; };
+    // Letzter BattleMon-Wert für den kurzen Kampfende-Übergang (BattleMons weg, Live-Team noch nicht nachgezogen)
+    struct HeldBattleMon { BattleMonStats stats; uint64_t saveHash = 0; };
 
     // Team des gewählten Spielstands, je Pokémon der neueste Stand aus allen Kopien → in general eingesetzt
     void mergeParty(const std::vector<PartyCopy>& parties, size_t saveHeader, std::vector<uint8_t>& general,
@@ -182,6 +184,7 @@ private:
     void putPartyWithBattleStats(const std::vector<PartyCopy>& parties, const SaveCandidate& save, const uint8_t* ram,
                                  size_t size, std::vector<uint8_t>& general, std::array<bool, 6>& fromBattle);
     std::map<std::pair<size_t, uint64_t>, MonTrack> monTracks;
+    std::map<uint64_t, HeldBattleMon> heldBattle;
 
     void noteProblem(bool noCopy, const std::string& detail);
     void endProblem();

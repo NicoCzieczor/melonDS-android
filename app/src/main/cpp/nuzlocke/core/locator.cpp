@@ -216,6 +216,9 @@ void Locator::putPartyWithBattleStats(const std::vector<PartyCopy>& parties, con
     if (!save)
         return;
     const std::vector<BattleMonStats> stats = game->battleMonStats(ram, size, parties, cand);
+    const size_t monSize = game->partyMonSize();
+    if (parties.size() < 2)
+        heldBattle.clear();   // Kampf komplett vorbei → nie alte Kampfwerte in die Oberwelt mitnehmen
     // Jedes Team-Pokémon entschlüsselt und sauber verschlüsselt wieder einsetzen (wie mergeParty): Zwischenstände, an
     // denen das Spiel gerade arbeitet, ergeben so immer dieselben Bytes. Im Kampf KP/KP max/Level aus dem Kampfsystem.
     for (int i = 0; i < save->count && i < 6; i++)
@@ -223,21 +226,41 @@ void Locator::putPartyWithBattleStats(const std::vector<PartyCopy>& parties, con
         const PartyCopy::Mon& m = save->mons[size_t(i)];
         if (!m.valid)
             continue;
-        std::array<uint8_t, PK_MAX_PARTY_SIZE> dec = m.dec;
+        const uint64_t saveHash = fingerprint(m.dec.data(), monSize);
+        const BattleMonStats* use = nullptr;
         for (const BattleMonStats& b : stats)
             if (b.key == m.key && b.maxHp >= 1 && b.maxHp <= 999 && b.hp >= 0 && b.hp <= b.maxHp && b.level >= 1
                 && b.level <= 100)
             {
-                // Level, KP, KP max im Team-Zusatz: Gen 4/5 0x8C/0x8E/0x90, Gen 6 (PK6) 0xEC/0xF0/0xF2
-                const bool pk6 = game->partyMonSize() == PK6_PARTY_SIZE;
-                const size_t lv = pk6 ? 0xEC : 0x8C, hp = pk6 ? 0xF0 : 0x8E, max = pk6 ? 0xF2 : 0x90;
-                dec[lv] = uint8_t(b.level);
-                dec[hp] = uint8_t(b.hp);
-                dec[hp + 1] = uint8_t(b.hp >> 8);
-                dec[max] = uint8_t(b.maxHp);
-                dec[max + 1] = uint8_t(b.maxHp >> 8);
+                heldBattle[m.key] = {b, saveHash};
+                use = &b;
                 break;
             }
+        if (!use && parties.size() >= 2)
+        {
+            // Kampfende-Übergang: das Spiel räumt die BattleMons ab, bevor es die neuen KP ins Live-Team kopiert.
+            // Solange das BattleSetup noch steht und das Live-Team unverändert ist, letzten Kampfstand halten – sonst
+            // springen die KP kurz auf den Vor-Kampf-Wert zurück.
+            if (auto it = heldBattle.find(m.key); it != heldBattle.end())
+            {
+                if (it->second.saveHash == saveHash)
+                    use = &it->second.stats;
+                else
+                    heldBattle.erase(it);   // Live-Team hat nachgezogen → direkt von dort lesen
+            }
+        }
+        std::array<uint8_t, PK_MAX_PARTY_SIZE> dec = m.dec;
+        if (use)
+        {
+            // Level, KP, KP max im Team-Zusatz: Gen 4/5 0x8C/0x8E/0x90, Gen 6 (PK6) 0xEC/0xF0/0xF2
+            const bool pk6 = monSize == PK6_PARTY_SIZE;
+            const size_t lv = pk6 ? 0xEC : 0x8C, hp = pk6 ? 0xF0 : 0x8E, max = pk6 ? 0xF2 : 0x90;
+            dec[lv] = uint8_t(use->level);
+            dec[hp] = uint8_t(use->hp);
+            dec[hp + 1] = uint8_t(use->hp >> 8);
+            dec[max] = uint8_t(use->maxHp);
+            dec[max + 1] = uint8_t(use->maxHp >> 8);
+        }
         fromBattle[size_t(i)] = dec != m.dec;
         game->putPartyMon(dec.data(), i, general);
     }
@@ -331,6 +354,7 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
         current = best->offset;
         haveLast = false;      // an der neuen Stelle erst wieder zweimal gleich lesen
         monTracks.clear();     // Beobachtungen gehörten zum alten Spielstand
+        heldBattle.clear();
         switched = true;
     }
     st.address = uint32_t(game->ramBase() + current);

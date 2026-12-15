@@ -8,6 +8,8 @@
 #include "nuzlocke/core/tracker.h"
 
 #include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <string>
 
@@ -15,6 +17,12 @@ namespace nuzlocke {
 
 Session::~Session()
 {
+    stop();
+}
+
+void Session::stop()
+{
+    stopped.store(true, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(workMutex);
         stopWorker = true;
@@ -27,28 +35,68 @@ Session::~Session()
 
 void Session::onFrame(const uint8_t* ram, uint32_t mask)
 {
+    auto copyRaw = [](const void* ctx, uint8_t* dst, size_t n) { std::memcpy(dst, ctx, n); };
+    handleFrame(size_t(mask) + 1, false, "Main-RAM", copyRaw, ram);
+}
+
+void Session::onFrameCopy(size_t size, const std::function<void(uint8_t* dst)>& copy)
+{
+    auto copyFn = [](const void* ctx, uint8_t* dst, size_t) {
+        (*static_cast<const std::function<void(uint8_t*)>*>(ctx))(dst);
+    };
+    handleFrame(size, true, "Spielspeicher", copyFn, &copy);
+}
+
+void Session::handleFrame(size_t size, bool measureCopy, const char* ramLabel,
+                          void (*copy)(const void*, uint8_t*, size_t), const void* ctx)
+{
+    if (stopped.load(std::memory_order_acquire))
+        return;
     const uint64_t n = frames.fetch_add(1, std::memory_order_relaxed);
-    const size_t size = size_t(mask) + 1;
-    if (n == 0)
-        Log::write("Modul aktiv – Main-RAM " + std::to_string(size / 1024) + " KB");
+    if (!loggedStart && size > 0)
+    {
+        loggedStart = true;
+        Log::write(std::string("Modul aktiv – ") + ramLabel + " " + std::to_string(size / 1024) + " KB");
+    }
 
     // Normalfall: niemand will eine Kopie → nur ein atomarer Lesezugriff pro Frame.
-    if (copyRequested.load(std::memory_order_acquire))
+    if (size > 0 && copyRequested.load(std::memory_order_acquire))
     {
         std::lock_guard<std::mutex> lock(copyMutex);
         if (copyRequested.exchange(false))
         {
-            // 4 MB kopieren dauert deutlich unter einer Millisekunde – das Spiel merkt davon nichts.
-            copyPromise.set_value(std::vector<uint8_t>(ram, ram + size));
+            std::vector<uint8_t> buf(size);
+            copy(ctx, buf.data(), size);
+            copyPromise.set_value(std::move(buf));
         }
     }
 
     // Live-Spielstand: alle READ_EVERY Frames eine Kopie für den Worker – nur, wenn er mit der letzten fertig ist
     if (n % READ_EVERY == READ_EVERY - 1 && !workPending.load(std::memory_order_acquire))
     {
+        const GameModule* wanted = game.load(std::memory_order_acquire);
+        const bool needSwitch = wanted != workerGameSeen.load(std::memory_order_acquire);
+        if (!wanted && !needSwitch)
+            return;   // kein unterstütztes Spiel → nichts kopieren
+        if (wanted && size == 0 && !needSwitch)
+            return;
+
         if (!worker.joinable())
             worker = std::thread(&Session::workerLoop, this);
-        ramCopy.assign(ram, ram + size);   // gleiche Größe → kein neuer Speicher, nur kopieren
+        if (wanted && size > 0)
+        {
+            const auto t0 = measureCopy ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+            ramCopy.resize(size);   // gleiche Größe → kein neuer Speicher, nur kopieren
+            copy(ctx, ramCopy.data(), size);
+            ramCopyMs = measureCopy
+                            ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()
+                            : -1.0;
+        }
+        else
+        {
+            ramCopy.clear();
+            ramCopyMs = -1.0;
+        }
         ramFrame = n;
         {
             // Unter dem Mutex setzen, damit der Worker das Aufwecken nicht verpasst
@@ -73,10 +121,29 @@ void Session::workerLoop()
         // Anderes Spiel geladen (oder das erste) → Suche, Kampf und Daten neu
         if (const GameModule* g = game.load(std::memory_order_acquire); g != workerGame)
             switchGame(g);
-        if (!locator)
+        if (!locator || ramCopy.empty())
         {
-            workPending.store(false, std::memory_order_release);   // Spiel nicht unterstützt → nichts zu suchen
+            workPending.store(false, std::memory_order_release);   // Spiel nicht unterstützt oder noch kein Speicher
             continue;
+        }
+        if (ramCopyMs >= 0.0)
+        {
+            copySamples++;
+            copyBatch++;
+            copyMsSum += ramCopyMs;
+            if (ramCopyMs > copyMsMax)
+                copyMsMax = ramCopyMs;
+            if (copySamples == 10 || copyBatch >= 100)
+            {
+                char buf[128];
+                std::snprintf(buf, sizeof buf, "Heap-Kopie %.1f MB: %.2f ms (max %.2f ms, %llu Kopien)",
+                              ramCopy.size() / 1048576.0, copyMsSum / double(copyBatch), copyMsMax,
+                              static_cast<unsigned long long>(copyBatch));
+                Log::write(buf);
+                copyBatch = 0;
+                copyMsSum = 0.0;
+                copyMsMax = 0.0;
+            }
         }
 
         // Story-Marker und Karte mitbeobachten (Sieg/Ortswechsel sofort sehen, nicht erst bei der nächsten anderen Änderung)
@@ -166,6 +233,11 @@ void Session::workerLoop()
 void Session::switchGame(const GameModule* to)
 {
     workerGame = to;
+    workerGameSeen.store(to, std::memory_order_release);
+    copySamples = 0;
+    copyBatch = 0;
+    copyMsSum = 0.0;
+    copyMsMax = 0.0;
     // Noch ungespeicherte Kleinigkeiten des bisherigen Runs sichern (Ereignisse sind schon gespeichert)
     if (tracker.dirty())
         tracker.flush();

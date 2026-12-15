@@ -268,8 +268,10 @@ std::vector<BattleSetupRef> oras::findBattleSetups(const uint8_t* ram, size_t si
         const std::optional<PartyCopy> foe = readPokeParty(ram, size, ptrAt(ram, size, bs + BS_PARTY_FOE));
         if (own && foe && own->count >= 1 && foe->count >= 1 && own->mons[0].valid && foe->mons[0].valid)
             out.push_back({bs, true});
+        // Am Kampfende nullt ORAS zuerst die Team-Zeiger (Ergebnis steht schon in BS_RESULT) und setzt BS_STATE erst
+        // ≈ 0,5–1 s später von 1 auf 2 – beide Zustände zählen als Rest (nicht 0 = noch im Aufbau).
         else if (u32(ram, bs + BS_PARTY_OWN) == 0 && u32(ram, bs + BS_PARTY_FOE) == 0
-                 && u32(ram, bs + BS_STATE) == BS_STATE_DONE)
+                 && (u32(ram, bs + BS_STATE) == BS_STATE_RUNNING || u32(ram, bs + BS_STATE) == BS_STATE_DONE))
             out.push_back({bs, false});
     }
     return out;
@@ -557,6 +559,73 @@ public:
     bool knowsBattleResult() const override { return true; }
 
     int starterMetLocation() const override { return 204; }   // Route 101, Lv 5 (wie Hub hub-save.js starterMet)
+
+    BattleTrace battleTrace(const uint8_t* ram, size_t size, const std::vector<PartyCopy>&,
+                            const GameData*) const override
+    {
+        BattleTrace t;
+        const std::optional<SaveRef> save = findSave(ram, size);
+        const std::optional<size_t> gd = save ? findGameData(ram, size, *save) : std::nullopt;
+        if (!gd)
+            return t;
+        const uint32_t gameData = addrOf(*gd), myItem = addrOf(save->blocks[1] - 4);
+        std::string out;
+        for (size_t o = BS_MY_STATUS; o + 4 <= size; o += 4)
+        {
+            if (u32(ram, o) != save->myStatusObject)
+                continue;
+            const size_t bs = o - BS_MY_STATUS;
+            if (bs + BS_RESULT + 4 > size || u32(ram, bs + BS_GAME_DATA) != gameData
+                || u32(ram, bs + BS_MY_ITEM) != myItem)
+                continue;
+            const uint32_t st = u32(ram, bs + BS_STATE);
+            const uint32_t res = u32(ram, bs + BS_RESULT);
+            const uint32_t ownP = u32(ram, bs + BS_PARTY_OWN);
+            const uint32_t foeP = u32(ram, bs + BS_PARTY_FOE);
+            const auto own = readPokeParty(ram, size, ptrAt(ram, size, bs + BS_PARTY_OWN));
+            const auto foe = readPokeParty(ram, size, ptrAt(ram, size, bs + BS_PARTY_FOE));
+            const bool running = own && foe && own->count >= 1 && foe->count >= 1 && own->mons[0].valid
+                                 && foe->mons[0].valid;
+            if (running)
+            {
+                t.present = true;
+                t.result = int(res & 0xFF);
+            }
+            char buf[192];
+            std::snprintf(buf, sizeof buf, "BS@%08X st=%u res=0x%X own=%08X(%s) foe=%08X(%s)",
+                          addrOf(bs), unsigned(st), unsigned(res), unsigned(ownP), own ? "ok" : "-",
+                          unsigned(foeP), foe ? "ok" : "-");
+            if (!out.empty())
+                out += " | ";
+            out += buf;
+        }
+        // Live-Team Slot 0 KP + BattleMon KP (zeigt genau, wann GameData nachzieht)
+        if (const auto lp = gameDataParty(ram, size, *gd))
+            if (const auto party = readPokeParty(ram, size, *lp); party && party->count > 0 && party->mons[0].valid)
+            {
+                const uint8_t* d = party->mons[0].dec.data();
+                const uint64_t k0 = party->mons[0].key;
+                char buf[96];
+                std::snprintf(buf, sizeof buf, " live0=%u/%u", unsigned(u16(d, 0xF0)), unsigned(u16(d, 0xF2)));
+                out += buf;
+                const auto bms = findBattleMons(ram, size);
+                int bmHp = -1, bmMax = -1;
+                for (const BattleMonStats& m : bms)
+                    if (m.key == k0)
+                    {
+                        bmHp = m.hp;
+                        bmMax = m.maxHp;
+                        break;
+                    }
+                if (bmHp >= 0)
+                    std::snprintf(buf, sizeof buf, " bm0=%d/%d(n=%zu)", bmHp, bmMax, bms.size());
+                else
+                    std::snprintf(buf, sizeof buf, " bm0=-(n=%zu)", bms.size());
+                out += buf;
+            }
+        t.text = std::move(out);
+        return t;
+    }
 };
 
 } // namespace

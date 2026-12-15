@@ -39,8 +39,17 @@ class Session
 public:
     ~Session();
 
+    // Beendet den Hintergrund-Thread sauber und sichert den Run-Stand (idempotent, auch im Destruktor).
+    // Sinnvoll vor Programmende (z. B. aboutToQuit), damit kein Worker mehr läuft, wenn statische Objekte abgebaut werden.
+    void stop();
+
     // Emu-Thread, nach jedem RunFrame(). ram = Main-RAM, mask = MainRAMMask (Größe − 1, beim DS 0x3FFFFF = 4 MB).
     void onFrame(const uint8_t* ram, uint32_t mask);
+
+    // Emu-Thread, wenn der Spielspeicher auf mehrere Bereiche verteilt liegt (3DS-Heap). copy(dst) schreibt genau
+    // size Byte nach dst und wird nur aufgerufen, wenn wirklich gelesen wird (alle READ_EVERY Frames bei freiem
+    // Worker, oder bei requestRamCopy). Sonst nur atomare Prüfungen (< 1 µs). size == 0 = noch kein Speicher.
+    void onFrameCopy(size_t size, const std::function<void(uint8_t* dst)>& copy);
 
     // Kopie des Main-RAM beim nächsten Frame anfordern. Das Ergebnis kommt über die „future“
     // (wie CompletableFuture in Java): Der Emu-Thread füllt sie, der Aufrufer wartet mit wait_for()/get().
@@ -99,13 +108,17 @@ public:
     static constexpr uint64_t READ_EVERY = 15;   // Frames zwischen zwei Lesevorgängen (≈ 0,25 s)
 
 private:
+    void handleFrame(size_t size, bool measureCopy, const char* ramLabel,
+                     void (*copy)(const void*, uint8_t*, size_t), const void* ctx);
     void workerLoop();
     void switchGame(const GameModule* to);   // Worker: anderes Spiel → Suche, Kampf, Daten neu
     void trackRun();   // Worker: neuer Stand → Run-Zustand, Log, Speichern
 
     std::atomic<uint64_t> frames{0};
+    bool loggedStart = false;                  // nur im Emu-Thread
     std::atomic<bool> copyRequested{false};   // schnell prüfbar in jedem Frame, ohne Mutex
     std::atomic<const GameModule*> game{nullptr};   // setGame
+    std::atomic<const GameModule*> workerGameSeen{nullptr};   // vom Worker aktualisiert (vermeidet Kopien ohne Spiel)
     std::mutex copyMutex;                      // schützt copyPromise
     std::promise<std::vector<uint8_t>> copyPromise;
 
@@ -115,9 +128,15 @@ private:
     std::mutex workMutex;                      // schützt stopWorker und das Aufwecken
     std::condition_variable workCv;
     bool stopWorker = false;
+    std::atomic<bool> stopped{false};
     std::atomic<bool> workPending{false};
     std::vector<uint8_t> ramCopy;
     uint64_t ramFrame = 0;
+    double ramCopyMs = -1.0;                   // Kopierdauer im Emu-Thread (< 0 = nicht gemessen)
+    uint64_t copySamples = 0;                  // nur im Worker: Statistik für die Heap-Kopierdauer
+    uint64_t copyBatch = 0;
+    double copyMsSum = 0.0;
+    double copyMsMax = 0.0;
     const GameModule* workerGame = nullptr;    // nur im Worker: Spiel, für das locator/battles gebaut sind
     std::unique_ptr<Locator> locator;          // nur im Worker; nullptr = kein unterstütztes Spiel
     std::unique_ptr<BattleWatch> battles;      // nur im Worker
