@@ -11,19 +11,31 @@ import kotlin.concurrent.thread
  */
 object PokeHubNative {
     private const val TAG = "PokeHub"
-    private const val DATA_ASSET = "pt-original.json"
+    private const val DATA_SUFFIX = "-original.json"
 
-    /** Einmal beim App-Start: liest die Spieldaten (≈ 750 KB) im Hintergrund und übergibt sie mit filesDir an den Kern. */
+    /**
+     * Einmal beim App-Start: liest im Hintergrund alle Spieldaten aus den Assets (pt-original.json, b2w2-original.json,
+     * je ≈ 900 KB) und übergibt sie mit filesDir an den Kern. Der lädt eine Datei erst, wenn ein Spiel sie braucht.
+     */
     fun start(context: Context) {
         val appContext = context.applicationContext
         thread(name = "PokeHub-Setup") {
-            val data = try {
-                appContext.assets.open(DATA_ASSET).use { it.readBytes() }
+            val names = try {
+                appContext.assets.list("")?.filter { it.endsWith(DATA_SUFFIX) } ?: emptyList()
             } catch (e: IOException) {
-                Log.e(TAG, "Spieldaten fehlen ($DATA_ASSET)", e)
-                ByteArray(0)
+                emptyList()
             }
-            setup(data, appContext.filesDir.absolutePath)
+            if (names.isEmpty())
+                Log.e(TAG, "Spieldaten fehlen (*$DATA_SUFFIX)")
+            for (name in names) {
+                try {
+                    val bytes = appContext.assets.open(name).use { it.readBytes() }
+                    addDataFile(name.toByteArray(Charsets.UTF_8), bytes)
+                } catch (e: IOException) {
+                    Log.e(TAG, "Spieldaten nicht lesbar ($name)", e)
+                }
+            }
+            setup(appContext.filesDir.absolutePath)
             setDataSourceNative(prefs(appContext).getBoolean(PREF_FROM_ROM, true))
         }
     }
@@ -82,7 +94,8 @@ object PokeHubNative {
     fun viewJson(name: String, argsJson: String = "{}"): String =
         String(viewJsonBytes(name.toByteArray(Charsets.UTF_8), argsJson.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
 
-    private external fun setup(gameDataJson: ByteArray, filesDir: String)
+    private external fun addDataFile(name: ByteArray, json: ByteArray)
+    private external fun setup(filesDir: String)
     private external fun setDataSourceNative(fromRom: Boolean)
     private external fun liveJsonBytes(): ByteArray
     private external fun viewJsonBytes(name: ByteArray, argsJson: ByteArray): ByteArray

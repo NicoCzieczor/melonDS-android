@@ -97,7 +97,14 @@ fun PokeHubOverlay(controller: PokeHubController) {
             CompositionLocalProvider(
                 LocalHubTypes provides remember(types) { parseTypes(types) },
                 LocalTypeSheet provides typeSheet,
-                LocalHubInfo provides HubInfo(data.str("gameName"), data.str("label"), data.dbl("revision").toLong()),
+                LocalHubInfo provides HubInfo(
+                    gameName = data.str("gameName"),
+                    dataLabel = data.str("label"),
+                    revision = data.dbl("revision").toLong(),
+                    generation = data.int("generation").takeIf { it > 0 } ?: 4,
+                    speciesCount = data.int("speciesCount"),
+                    spriteBase = data.str("spriteBase"),
+                ),
                 LocalHubController provides controller,
             ) {
                 Box(

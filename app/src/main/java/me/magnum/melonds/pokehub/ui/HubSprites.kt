@@ -27,27 +27,27 @@ import coil.request.ImageRequest
 import kotlin.math.roundToInt
 
 // PokéHub Emu: Pokémon-Bilder. Wie im Hub online geladen und auf dem Gerät zwischengespeichert (Coil) – Sprites
-// liegen bewusst nicht im Repo. Adressen wie Theme.spriteUrl/iconUrl/badgeUrl im Desktop-Fork.
+// liegen bewusst nicht im Repo. Adressen wie Theme.spriteUrl/iconUrl im Desktop-Fork; Orden- und Trainer-Bilder kommen
+// als fertige Adresse aus dem Kern (je Spiel).
 
-private const val SPRITE_BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-iv/platinum/"
 private const val ICON_BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-vii/icons/"
 
 /**
- * Platin-Sprite (PokeAPI). [id]: Nummer oder Name aus dem Kern („392“, „10007“, „493-flying“, „201-b“).
- * [female]: weibliches Sprite (nur Grundform, 93 Pokémon). Leer → keine Adresse.
+ * Sprite des angezeigten Spiels (PokeAPI, Ordner aus den Spieldaten: Platin generation-iv/platinum, S2/W2
+ * generation-v/black-white). [id]: Nummer oder Name aus dem Kern („392“, „10007“, „493-flying“, „201-b“).
+ * [female]: weibliches Sprite (nur Grundform). Leer oder noch keine Daten → keine Adresse.
  */
-fun spriteUrl(id: String, female: Boolean = false): String =
-    if (id.isEmpty() || id == "0") "" else SPRITE_BASE + (if (female) "female/" else "") + id + ".png"
+@Composable
+fun spriteUrl(id: String, female: Boolean = false): String {
+    val base = LocalHubInfo.current.spriteBase
+    return if (id.isEmpty() || id == "0" || base.isEmpty()) "" else base + (if (female) "female/" else "") + id + ".png"
+}
 
 /**
  * Kleines Pokémon-Symbol wie im Team-Menü (PokeAPI generation-vii/icons, 40 × 30 px). [id] wie bei [spriteUrl],
  * „egg“ = Ei. Formen ohne eigenes Symbol → Grundform als Ersatz ([PixelSprite] fallbackUrl).
  */
 fun iconUrl(id: String): String = if (id.isEmpty() || id == "0") "" else "$ICON_BASE$id.png"
-
-/** Orden-Bild (PokeAPI sprites/badges, Platin = 25 + Bit) – wie Theme.badgeUrl */
-fun badgeUrl(bit: Int): String =
-    if (bit in 0..7) "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/badges/${25 + bit}.png" else ""
 
 /** Item-Bild (Bälle) von PokeAPI, [key] = PokeAPI-Bezeichner („ultra-ball“) – wie Theme.itemSpriteUrl */
 fun itemSpriteUrl(key: String): String =

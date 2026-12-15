@@ -36,18 +36,20 @@ extern "C"
 {
 
 JNIEXPORT void JNICALL
-Java_me_magnum_melonds_pokehub_PokeHubNative_setup(JNIEnv* env, jobject thiz, jbyteArray gameDataJson, jstring filesDir)
+Java_me_magnum_melonds_pokehub_PokeHubNative_addDataFile(JNIEnv* env, jobject thiz, jbyteArray name, jbyteArray json)
 {
-    std::vector<uint8_t> data(size_t(env->GetArrayLength(gameDataJson)));
-    if (!data.empty())
-        env->GetByteArrayRegion(gameDataJson, 0, jsize(data.size()), reinterpret_cast<jbyte*>(data.data()));
+    pokehub::addDataFile(fromBytes(env, name), fromBytes(env, json));
+}
 
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_pokehub_PokeHubNative_setup(JNIEnv* env, jobject thiz, jstring filesDir)
+{
     const char* dir = env->GetStringUTFChars(filesDir, nullptr);   // App-Pfad, nur ASCII
     const std::string dirCopy = dir ? dir : "";
     if (dir)
         env->ReleaseStringUTFChars(filesDir, dir);
 
-    pokehub::setup(data, dirCopy);
+    pokehub::setup(dirCopy);
 }
 
 JNIEXPORT jlong JNICALL

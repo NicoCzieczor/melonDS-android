@@ -54,9 +54,17 @@ fun List<HubType>.nameOf(id: Int): String = firstOrNull { it.id == id }?.de ?: "
 
 /**
  * Welche Daten die Seiten zeigen („Platin“, „Daten aus dem Spiel“) – aus dem Live-JSON (data). [revision] steigt bei
- * jedem Wechsel der Daten (andere ROM, Quelle umgeschaltet).
+ * jedem Wechsel der Daten (andere ROM, Quelle umgeschaltet). [generation], [speciesCount], [spriteBase]: Regeln,
+ * Anzahl Arten und Sprite-Ordner des angezeigten Spiels (Platin 4/493/Platin-Sprites, S2/W2 5/649/S/W-Sprites).
  */
-data class HubInfo(val gameName: String, val dataLabel: String, val revision: Long = 0)
+data class HubInfo(
+    val gameName: String,
+    val dataLabel: String,
+    val revision: Long = 0,
+    val generation: Int = 4,
+    val speciesCount: Int = 0,
+    val spriteBase: String = "",
+)
 
 val LocalHubInfo = staticCompositionLocalOf { HubInfo("", "") }
 

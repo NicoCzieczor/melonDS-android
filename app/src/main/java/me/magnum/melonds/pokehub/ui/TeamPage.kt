@@ -279,7 +279,7 @@ private fun NoData(state: String, live: JsonObject?) {
             IconCircle(icon = R.drawable.pokehub_ic_team, size = 72.dp, iconSize = 36.dp, base = HubColors.bg)
             Text(
                 text = when (state) {
-                    "other" -> "Nur $gameName"
+                    "other" -> "Noch nicht unterstützt"
                     "search" -> "Suche deinen Spielstand …"
                     else -> "Kein Spiel läuft"
                 },
@@ -294,7 +294,7 @@ private fun NoData(state: String, live: JsonObject?) {
                         "other" -> {
                             append("Geladen ist ")
                             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(live.obj("game").str("name").ifEmpty { "ein anderes Spiel" }) }
-                            append(". Team und Boxen gibt es bisher nur für $gameName.")
+                            append(" – dafür gibt es Team und Boxen noch nicht.")
                         }
                         "search" -> append("Lade deinen Spielstand im Spiel („Weiter“). Das Team erscheint, sobald mindestens ein Pokémon dabei ist.")
                         else -> append("Starte $gameName und lade deinen Spielstand – dann erscheint dein Team hier, live.")

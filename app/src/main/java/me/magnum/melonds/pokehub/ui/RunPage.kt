@@ -55,14 +55,11 @@ import kotlin.math.roundToInt
 // PokéHub Emu: Run-Seite (Vorlage RunPage.qml im Desktop-Fork): nächster Kampf mit Level-Cap, Orden, Bilanz, alle
 // Story-Kämpfe als Weg, Friedhof. Gestaltung „Weg“ (Variante C, Nico 04.12.2026): Kämpfe an einer senkrechten Linie,
 // Orden als große Knoten darauf. Der Weg beginnt immer beim nächsten Kampf („Du bist hier“); Geschafftes eingeklappt.
-// Daten: controller.run.page (views::runPage), Trainer-Bilder online aus dem Hub-Boss-Planer.
+// Daten: controller.run.page (views::runPage), Trainer- und Orden-Bilder als Adresse aus dem Kern (je Spiel: Platin aus
+// dem Hub-Boss-Planer, S2/W2 von Showdown).
 
 private val DoneGreen = Color(0xFF50E880)
 private val GraveRed = Color(0xFFE0566A)
-
-/** Trainer-Bild aus dem Hub-Boss-Planer (80 × 80 px), [cls] = Trainerklasse wie in den Daten */
-private fun trainerSprite(cls: String): String =
-    if (cls.isEmpty()) "" else "https://nicoczieczor.github.io/Pokemon-Hub/Bosse/sprites/" + cls.lowercase() + ".png"
 
 private fun fightTitle(f: JsonObject?): String = if (f == null) "" else f.str("kind") + " " + f.str("name")
 
@@ -187,7 +184,7 @@ private fun HeadCard(rp: JsonObject?, next: JsonObject?, allDone: Boolean, liveS
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (next != null)
-                PixelSprite(url = trainerSprite(next.str("cls")), box = 88.dp)
+                PixelSprite(url = next.str("sprite"), box = 88.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = if (allDone) "GESCHAFFT" else "NÄCHSTER KAMPF",
@@ -226,7 +223,7 @@ private fun HeadCard(rp: JsonObject?, next: JsonObject?, allDone: Boolean, liveS
         // Orden in Arenen-Reihenfolge, fehlende grau
         Row(modifier = Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             rp.arr("badges").objects().forEach { b ->
-                BadgeImage(b.int("bit"), 32.dp, earned = b.bool("earned"))
+                BadgeImage(b.str("image"), 32.dp, earned = b.bool("earned"))
             }
         }
 
@@ -239,7 +236,7 @@ private fun HeadCard(rp: JsonObject?, next: JsonObject?, allDone: Boolean, liveS
             }
         } else {
             Text(
-                text = if (liveState == "other") "Die Run-Seite gibt es bisher nur für ${LocalHubInfo.current.gameName}."
+                text = if (liveState == "other") "Für " + LocalHubController.current?.live.obj("game").str("name").ifEmpty { "dieses Spiel" } + " gibt es die Run-Seite noch nicht."
                        else "Starte dein Spiel und lade den Spielstand – Orden, Fortschritt und Friedhof kommen dann automatisch.",
                 fontSize = 13.sp,
                 color = c.muted,
@@ -267,11 +264,11 @@ private fun Stat(n: Int, label: String, color: Color, modifier: Modifier = Modif
     }
 }
 
-/** Orden-Bild (glatt skaliert wie am Desktop – die Bilder sind groß), fehlende grau und dunkler */
+/** Orden-Bild ([url] aus dem Kern, glatt skaliert wie am Desktop – die Bilder sind groß), fehlende grau und dunkler */
 @Composable
-fun BadgeImage(bit: Int, size: androidx.compose.ui.unit.Dp, earned: Boolean = true) {
+fun BadgeImage(url: String, size: androidx.compose.ui.unit.Dp, earned: Boolean = true) {
     AsyncImage(
-        model = badgeUrl(bit).ifEmpty { null },
+        model = url.ifEmpty { null },
         contentDescription = null,
         contentScale = ContentScale.Fit,
         colorFilter = if (earned) null else GreyMissing,
@@ -335,7 +332,7 @@ private fun PathStep(
                         .border(if (isNext) 3.dp else 2.dp, if (done || isNext) c.accent else c.line, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BadgeImage(f.int("badge"), 28.dp, earned = done)
+                    BadgeImage(f.str("badgeImage"), 28.dp, earned = done)
                 }
             } else {
                 val node = if (isNext) 18.dp else 12.dp
@@ -362,7 +359,7 @@ private fun PathStep(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TrainerPortrait(f.str("cls"), grey = done)
+            TrainerPortrait(f.str("sprite"), grey = done)
             Column(modifier = Modifier.weight(1f)) {
                 if (isNext) {
                     Text(text = "DU BIST HIER", fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = c.accent)
@@ -380,11 +377,10 @@ private fun PathStep(
  * 48 × 48 Bildpunkte – hier in einem ganzzahligen Vielfachen (am Pixel 8: 3×), damit die Pixelgrafik scharf bleibt.
  */
 @Composable
-private fun TrainerPortrait(cls: String, grey: Boolean) {
+private fun TrainerPortrait(url: String, grey: Boolean) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val s = density.density.roundToInt().coerceAtLeast(1)
-    val url = trainerSprite(cls)
     val request = remember(url) {
         ImageRequest.Builder(context).data(url.ifEmpty { null }).size(coil.size.Size.ORIGINAL).build()
     }

@@ -18,15 +18,19 @@ namespace melonDS { class NDS; }
 
 namespace pokehub {
 
-// Einmal beim App-Start: Spieldaten (pt-original.json als Bytes) und filesDir der App
-// (Log → <filesDir>/pokehub.log, Runs → <filesDir>/runs).
-void setup(const std::vector<uint8_t>& gameDataJson, const std::string& filesDir);
+// Beim App-Start vor setup, je Datei einmal: Originaldaten aus den Assets (name z. B. „pt-original.json“,
+// „b2w2-original.json“ – GameId::dataFile). Geladen wird eine Datei erst, wenn ein Spiel sie braucht.
+void addDataFile(const std::string& name, std::string json);
+
+// Einmal beim App-Start, nach addDataFile: filesDir der App (Log → <filesDir>/pokehub.log, Runs → <filesDir>/runs)
+void setup(const std::string& filesDir);
 
 // Emu-Thread, direkt nach nds.RunFrame()
 void onFrame(int instanceId, melonDS::NDS& nds);
 
-// Nach dem Laden einer ROM: Spielcode aus dem Header merken und ins Log schreiben; bei Platin die Daten aus der ROM
-// lesen (Werte, Attacken, Entwicklungen, Fundorte – auch randomisiert), gleiche ROM nur einmal
+// Nach dem Laden einer ROM: Spielcode aus dem Header merken und ins Log schreiben, Originaldaten des Spiels wählen
+// (Platin, S2/W2 je Edition), Daten aus der ROM lesen (Werte, Attacken, Entwicklungen, Fundorte – auch randomisiert;
+// gleiche ROM nur einmal) und das Spielmodul an die Session geben
 void onRomLoaded(int instanceId, melonDS::NDS& nds);
 
 // Steigt, wenn sich die Daten der Seiten ändern (andere ROM, Quelle umgeschaltet) – Seiten rechnen dann neu
@@ -40,7 +44,7 @@ uint64_t liveRevision(int instanceId);
 
 // Live-Stand als JSON (UTF-8): Seiten-JSON aus dem Kern (core/hub_views views::live, wie Hub.live am Desktop)
 // plus game: { code, key, name } (geladene ROM) und data: { gameName, label, source, romAvailable, romSummary,
-// revision } (Daten der Seiten).
+// revision, generation, speciesCount, spriteBase } (Daten der Seiten).
 std::string liveJson(int instanceId);
 
 // Eine Box des Live-Stands: 30 Einträge, Pokémon oder null (views::box). Ungültige Box / kein Stand → []

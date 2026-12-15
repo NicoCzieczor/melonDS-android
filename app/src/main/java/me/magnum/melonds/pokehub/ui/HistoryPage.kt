@@ -152,7 +152,7 @@ private fun BigCard(e: JsonObject) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when {
-            badge -> BadgeImage(e.int("badge"), 64.dp)
+            badge -> BadgeImage(e.str("badgeImage"), 64.dp)
             !e.containsKey("species") -> Spacer(Modifier.width(64.dp))
             e.int("species") == 0 -> PixelSprite(url = iconUrl("egg"), box = 64.dp)
             else -> PixelSprite(url = spriteUrl(e.int("species").toString()), box = 64.dp, filter = if (dead) GreyFaint else null)
