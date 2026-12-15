@@ -4,7 +4,7 @@
   "gameName": "Omega Rubin / Alpha Saphir",
   "variants": {"omegaruby":"Omega Rubin","alphasapphire":"Alpha Saphir"},
   "generation": 6,
-  "sprites": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-vi/omega-ruby-alpha-sapphire/",
+  "sprites": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/",
   "generatedBy": "tools/pokehub/gen-data-oras.mjs",
   "types": [
     {"key":"normal","de":"Normal","en":"Normal"},
