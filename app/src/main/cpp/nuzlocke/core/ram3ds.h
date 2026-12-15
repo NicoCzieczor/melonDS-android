@@ -49,6 +49,13 @@ struct Dump
 // Name der Speicherart wie in svcQueryMemory („Code“, „Private“ = Heap, „Continuous“ = Linear-Heap …)
 const char* stateName(uint8_t state);
 
+// Heap des Spiels (ORAS Phase 4, CLAUDE.md 8.6): ab 0x08000000 lückenlos (Private + Locked), bei ORAS 0xDF0000 Byte.
+// Darin liegt alles, was PokéHub braucht (Spielstand, Team, Kampf). Die Spielmodule bekommen ihn als einen Block wie
+// den DS-Main-RAM: ram[0] = HEAP_BASE.
+constexpr uint32_t HEAP_BASE = 0x08000000;
+// Heap aus einem Dump am Stück (alle lückenlos aufeinanderfolgenden Bereiche ab HEAP_BASE); leer = kein Heap im Dump
+std::vector<uint8_t> heapImage(const Dump& dump);
+
 // Pfade in UTF-8. Bei Fehlern false und (falls gewünscht) eine Meldung auf Deutsch.
 bool write(const std::string& path, const Dump& dump, std::string* error = nullptr);
 bool read(const std::string& path, Dump& out, std::string* error = nullptr);

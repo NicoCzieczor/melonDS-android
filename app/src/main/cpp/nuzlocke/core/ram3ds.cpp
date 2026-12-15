@@ -69,6 +69,22 @@ uint64_t Dump::totalBytes() const
     return sum;
 }
 
+std::vector<uint8_t> heapImage(const Dump& dump)
+{
+    std::vector<uint8_t> out;
+    uint32_t next = HEAP_BASE;
+    for (const Region& r : dump.regions)   // aufsteigend nach Adresse
+    {
+        if (r.base + r.size() <= HEAP_BASE)
+            continue;
+        if (r.base != next)
+            break;
+        out.insert(out.end(), r.data.begin(), r.data.end());
+        next = r.base + r.size();
+    }
+    return out;
+}
+
 const char* stateName(uint8_t state)
 {
     static const char* const names[] = {"Free",   "Reserved",   "IO",      "Static", "Code",      "Private",

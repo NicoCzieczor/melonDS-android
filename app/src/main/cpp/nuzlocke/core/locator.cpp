@@ -58,6 +58,11 @@ uint64_t monKey(const uint8_t* d)
     return (uint64_t(u32(d, 0)) << 32) | (uint64_t(u16(d, 0x0C)) << 16) | u16(d, 0x0E);
 }
 
+uint64_t monKey6(const uint8_t* d)
+{
+    return (uint64_t(u32(d, 0x18)) << 32) | (uint64_t(u16(d, 0x0C)) << 16) | u16(d, 0x0E);
+}
+
 bool PartyCopy::allValid() const
 {
     for (int i = 0; i < count; i++)
@@ -204,8 +209,9 @@ void Locator::putPartyWithBattleStats(const std::vector<PartyCopy>& parties, con
                                       std::array<bool, 6>& fromBattle)
 {
     const PartyCopy* save = nullptr;
+    const size_t at = game->livePartyOffset(ram, size, cand);
     for (const PartyCopy& p : parties)
-        if (p.offset == cand.offset + game->partyOffset())
+        if (p.offset == at)
             save = &p;
     if (!save)
         return;
@@ -222,11 +228,14 @@ void Locator::putPartyWithBattleStats(const std::vector<PartyCopy>& parties, con
             if (b.key == m.key && b.maxHp >= 1 && b.maxHp <= 999 && b.hp >= 0 && b.hp <= b.maxHp && b.level >= 1
                 && b.level <= 100)
             {
-                dec[0x8C] = uint8_t(b.level);
-                dec[0x8E] = uint8_t(b.hp);
-                dec[0x8F] = uint8_t(b.hp >> 8);
-                dec[0x90] = uint8_t(b.maxHp);
-                dec[0x91] = uint8_t(b.maxHp >> 8);
+                // Level, KP, KP max im Team-Zusatz: Gen 4/5 0x8C/0x8E/0x90, Gen 6 (PK6) 0xEC/0xF0/0xF2
+                const bool pk6 = game->partyMonSize() == PK6_PARTY_SIZE;
+                const size_t lv = pk6 ? 0xEC : 0x8C, hp = pk6 ? 0xF0 : 0x8E, max = pk6 ? 0xF2 : 0x90;
+                dec[lv] = uint8_t(b.level);
+                dec[hp] = uint8_t(b.hp);
+                dec[hp + 1] = uint8_t(b.hp >> 8);
+                dec[max] = uint8_t(b.maxHp);
+                dec[max + 1] = uint8_t(b.maxHp >> 8);
                 break;
             }
         fromBattle[size_t(i)] = dec != m.dec;
@@ -315,7 +324,7 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
     bool switched = false;
     if (best->offset != current)
     {
-        const std::string where = hex32(uint32_t(MAIN_RAM_BASE + best->offset));
+        const std::string where = hex32(uint32_t(game->ramBase() + best->offset));
         Log::write((current == SIZE_MAX ? "Spielstand im RAM gefunden: " : "Andere Kopie ist jetzt live: ") + where
                    + " – Team " + std::to_string(best->partyCount) + ", Spielzeit " + timeText(best->playTime) + ", "
                    + std::to_string(cands.size()) + (cands.size() == 1 ? " Kopie" : " Kopien"));
@@ -324,7 +333,7 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
         monTracks.clear();     // Beobachtungen gehörten zum alten Spielstand
         switched = true;
     }
-    st.address = uint32_t(MAIN_RAM_BASE + current);
+    st.address = uint32_t(game->ramBase() + current);
     st.playTime = best->playTime.totalSeconds();
     st.ticking = tracks[current].changed > 0 && best->canTick;
 
@@ -337,7 +346,7 @@ bool Locator::update(const uint8_t* ram, size_t size, uint64_t frame)
     }
     std::array<bool, 6> fromBattle{};
     if (game->mergesBattleParties())
-        mergeParty(parties, current + game->partyOffset(), general, fromBattle, tick);
+        mergeParty(parties, game->livePartyOffset(ram, size, *best), general, fromBattle, tick);
     else
         putPartyWithBattleStats(parties, *best, ram, size, general, fromBattle);
 

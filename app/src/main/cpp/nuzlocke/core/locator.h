@@ -65,6 +65,8 @@ struct PartyCopy
 
 // Dauerhafter Schlüssel eines entschlüsselten Pokémon als Zahl (PID, TID, SID – wie Pokemon::key())
 uint64_t monKey(const uint8_t* decrypted);
+// Dasselbe für PK6 (PID bei 0x18 statt 0x00)
+uint64_t monKey6(const uint8_t* decrypted);
 
 // FNV-1a (64 Bit) über einen Bereich – Fingerabdruck für „hat sich etwas geändert?“
 constexpr uint64_t FINGERPRINT_START = 0xCBF29CE484222325ull;

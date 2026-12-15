@@ -139,12 +139,12 @@ void Recorder::update(const GameModule& game, const GameData* data, const uint8_
 void Recorder::traceStory(const GameModule& game, const uint8_t* ram, size_t size, const LiveSave* save)
 {
     const StoryLayout l = game.storyLayout();
-    if (!l.varCount || !save || save->address < MAIN_RAM_BASE)
+    if (!l.varCount || !save || save->address < game.ramBase())
     {
         story.clear();
         return;
     }
-    const size_t base = size_t(save->address - MAIN_RAM_BASE);
+    const size_t base = size_t(save->address - game.ramBase());
     const size_t varBytes = size_t(l.varCount) * 2, flagBytes = (size_t(l.flagCount) + 7) / 8;
     if (base + l.vars + varBytes > size || base + l.flags + flagBytes > size)
         return;

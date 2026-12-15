@@ -50,6 +50,6 @@ endif()
 # Nur hier im Desktop-Fork: Android und Azahar bekommen eine Kopie ohne tools/ (scripts/sync-core-*.sh).
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/nuzlocke_check.cpp")
     add_executable(nuzlocke_check tools/nuzlocke_check.cpp tools/duo_client_test.cpp tools/duo_pipe.cpp
-                                  tools/live5_test.cpp)
+                                  tools/live5_test.cpp tools/scan6.cpp tools/live6_test.cpp)
     target_link_libraries(nuzlocke_check PRIVATE nuzlocke_core)
 endif()

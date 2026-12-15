@@ -58,7 +58,9 @@ public:
     // Gehört der Spielcode der ROM („CPUD“) zu diesem Modul?
     virtual bool handles(const std::string& gameCode) const = 0;
 
-    // --- Spielstand im RAM (für den Locator; ram[0] = DS-Adresse 0x02000000) ---
+    // --- Spielstand im RAM (für den Locator; ram[0] = ramBase()) ---
+    // Adresse von ram[0] im Spiel – nur für Adressen in Log und Diagnose. DS: Main-RAM 0x02000000; 3DS: Heap 0x08000000
+    virtual uint32_t ramBase() const { return MAIN_RAM_BASE; }
     // Alle Team-Strukturen im RAM – die des Spielstands und die Kopien, die das Spiel für Kämpfe anlegt
     virtual std::vector<PartyCopy> findParties(const uint8_t* ram, size_t size) const = 0;
     // Kopien des Spielstands, gefunden über ihre Team-Struktur
@@ -72,6 +74,13 @@ public:
                          std::vector<uint8_t>& storage) const = 0;
     // Lage der Team-Struktur relativ zum Spielstand (offset + partyOffset() = PartyCopy::offset)
     virtual size_t partyOffset() const = 0;
+    // Lage der Team-Struktur, die zum Spielstand save gehört (PartyCopy::offset). Normal save.offset + partyOffset();
+    // ORAS: das Live-Team liegt nicht im Spielstand, sondern in einem eigenen Objekt (GameData → PokeParty).
+    virtual size_t livePartyOffset(const uint8_t* ram, size_t size, const SaveCandidate& save) const
+    {
+        (void)ram, (void)size;
+        return save.offset + partyOffset();
+    }
     // Größe eines Team-Eintrags (Platin 236, S2/W2 220, ORAS 260 Byte) – höchstens PK_MAX_PARTY_SIZE (PartyCopy::Mon::dec)
     virtual size_t partyMonSize() const = 0;
     // Team-Pokémon (entschlüsselt) sauber verschlüsselt an Platz slot der herauskopierten Kopie einsetzen
