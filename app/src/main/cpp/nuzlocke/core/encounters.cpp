@@ -180,8 +180,13 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
     auto gotAt = [&](const RunMon& m) { return m.origin == MonOrigin::Baseline ? BEFORE : m.firstSeenPlayTime; };
     // Eigenes Pokémon zählt als Dupe zur Zeit t: schon da, nicht beim Erhalten frei, nicht vorher gestorben,
     // nicht verschwunden (freigelassen = kam nicht zustande, CLAUDE.md 10 „Verschwunden ≠ Verlust“)
+    // selfId: das Pokémon, um dessen eigene Begegnung es gerade geht – es ist nie sein eigener Dupe. (S2/W2: der Fang
+    // steht schon im Spielstand, bevor der Kampf als beendet gilt – mit einer Sekunde Spielzeit dazwischen sah die
+    // Erstbegegnung sonst ihr eigenes Pokémon als Dupe, Begegnungen Phase 3.)
+    std::string selfId;
     auto ownedAt = [&](const RunMon& m, long long t) {
-        return gotAt(m) <= t && m.fate != MonFate::Gone && !(m.fate == MonFate::Dead && m.deathPlayTime <= t) && !exempt(m);
+        return gotAt(m) <= t && m.fate != MonFate::Gone && !(m.fate == MonFate::Dead && m.deathPlayTime <= t) && !exempt(m)
+               && m.id != selfId;
     };
     auto monName = [&](const RunMon& m) { return m.nick.empty() ? speciesName(d, m.species) : m.nick; };
 
@@ -396,8 +401,12 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
         else if (e.kind == "roamer") why = "Wanderndes Pokémon";
         // Shiny als erste Begegnung zählt (auch aus gesperrter Familie – Shinys darf man immer fangen)
         else if (!e.foes[0].shiny)
+        {
+            selfId = e.foes[0].id;
             if (const std::string b = blockedAt(e.foes[0].species, sp.t); !b.empty())
                 why = "Gesperrt – " + b;
+            selfId.clear();
+        }
         if (!why.empty())
         {
             rr.skipped.push_back({sp.enc, why});

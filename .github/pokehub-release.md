@@ -1,10 +1,15 @@
+**Neu in 0.9.1 – Begegnungen für Schwarz 2 / Weiß 2**
+
+- „Begegnungen“ geht jetzt auch bei Schwarz 2 / Weiß 2: Erstbegegnung je Ort (gefangen oder verpasst), gesperrte Arten und das Schild über dem Spiel – wie bei Platin. Alle Orte mit wilden Pokémon stehen in Story-Reihenfolge drin.
+- Angeln, rauschendes Gras, Staubwolken, Wasserblasen und Flugschatten zählen ganz normal. Verborgene Lichtungen, Legendäre und N's Pokémon sind frei (wie Statics). Doppelkämpfe im dunklen Gras zählen nicht.
+- Behoben: Ein Pokémon, das man bei der Erstbegegnung fängt, kann nicht mehr als „Dupe“ von sich selbst gelten.
+
 **Neu in 0.9.0 – Schwarz 2 / Weiß 2**
 
 - PokéHub kann jetzt auch **Schwarz 2 und Weiß 2**: Team, Boxen, Fänge, Tode, Verlauf und die Run-Seite mit Orden, Level-Caps und Story-Kämpfen – alles live wie bei Platin.
 - Pokédex, Fundorte (mit Jahreszeiten), Typen, Fangrate und Schaden rechnen nach den Regeln von Schwarz 2 / Weiß 2. Fangrate mit dunklem Gras und Kritischem Fang: dafür „Gefangene Arten im Pokédex“ einstellen.
 - Bei einer Random-ROM zeigt die App die Fundorte und Entwicklungen aus deinem Spiel (Schalter auf der Startseite).
 - **Duo** geht auch mit Schwarz 2 / Weiß 2. Soul Link gibt es aber nur, wenn ihr beide dasselbe Spiel spielt (Schwarz 2 und Weiß 2 zählen als eins) – sonst steht ein Hinweis da.
-- Noch nicht bei Schwarz 2 / Weiß 2: „Begegnungen“ (Erstbegegnung je Route) – kommt später.
 - Neues Startbild beim Öffnen der App.
 
 **Neu in 0.8.4 – Erklärung**
