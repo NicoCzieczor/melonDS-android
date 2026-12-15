@@ -1,3 +1,12 @@
+**Neu in 0.9.0 – Schwarz 2 / Weiß 2**
+
+- PokéHub kann jetzt auch **Schwarz 2 und Weiß 2**: Team, Boxen, Fänge, Tode, Verlauf und die Run-Seite mit Orden, Level-Caps und Story-Kämpfen – alles live wie bei Platin.
+- Pokédex, Fundorte (mit Jahreszeiten), Typen, Fangrate und Schaden rechnen nach den Regeln von Schwarz 2 / Weiß 2. Fangrate mit dunklem Gras und Kritischem Fang: dafür „Gefangene Arten im Pokédex“ einstellen.
+- Bei einer Random-ROM zeigt die App die Fundorte und Entwicklungen aus deinem Spiel (Schalter auf der Startseite).
+- **Duo** geht auch mit Schwarz 2 / Weiß 2. Soul Link gibt es aber nur, wenn ihr beide dasselbe Spiel spielt (Schwarz 2 und Weiß 2 zählen als eins) – sonst steht ein Hinweis da.
+- Noch nicht bei Schwarz 2 / Weiß 2: „Begegnungen“ (Erstbegegnung je Route) – kommt später.
+- Neues Startbild beim Öffnen der App.
+
 **Neu in 0.8.4 – Erklärung**
 
 - Bei „falsch entwickelt“ steht jetzt dabei, woraus und wozu es sich entwickelt hat und welches Pokémon die Sperre auslöst (z. B. „Rabauz hat sich zu Kapoera entwickelt – Kapoera war schon gesperrt. Endstufe schon genommen: Kapoera (gefangen auf Route 207).“) – in der Team-Schublade und im Verlauf.
@@ -20,6 +29,7 @@
 
 **Was drin ist**
 
+- Spiele: Pokémon Platin, Schwarz 2 und Weiß 2.
 - Pokéball-Knopf in der Tastenleiste: öffnet PokéHub mit Team, Boxen, Run, Verlauf, Begegnungen, Duo, Pokédex, Typen, Fangrate und Schaden. Das Spiel läuft dabei weiter.
 - Team, Fänge und Tode werden beim Spielen automatisch erkannt. Pokémon, die schon vorher gestorben sind: antippen → ganz unten „Als tot markieren“.
 - **Duo:** „Session erstellen“ zeigt einen Code, der andere tritt damit bei. Beide Teams live, Soul-Link-Paare automatisch, Tod = Tod für beide.
