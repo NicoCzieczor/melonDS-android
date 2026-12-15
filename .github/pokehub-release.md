@@ -40,4 +40,4 @@
 
 - Erstes Mal: `PokeHubEmu.apk` von dieser Seite laden und öffnen. Danach kommen Updates über die App, Spielstände und Einstellungen bleiben.
 - Android fragt beim ersten Mal, ob die App Apps installieren darf: erlauben, dann zurück und „Aktualisieren“ tippen.
-- Meldet sich Google Play Protect („App scan recommended“): „Scan app“ tippen, danach wird installiert.
+- Meldet sich Google Play Protect („App scan recommended“): „Scan app“ tippen, nach „This app looks safe“ dann „Install“.
