@@ -52,9 +52,19 @@ constexpr size_t GD_SAVE_DATA = 0x00, GD_PARTY = 0x14, GD_PLAY_TIME = 0x18, GD_Z
 // PokeParty: 6 × PokemonParam*, u8 Anzahl. PokemonParam: vtable, +4 → Box-Teil (232 Byte), +8 → Kampfwerte (28 Byte
 // = PK6 0xE8–0x103), beide verschlüsselt mit der EC
 constexpr size_t PP_MONS = 0x00, PP_COUNT = 0x18, PM_CORE = 0x04, PM_CALC = 0x08, PK6_CALC_SIZE = 28;
-// BattleSetup: +0x7C eigenes PokeParty*, +0x80 Gegner-PokeParty*, +0x8C MyStatus-Objekt* (= Block-17-Objekt).
-// Nach dem Kampf sind die Team-Zeiger 0, der Rest bleibt liegen.
-constexpr size_t BS_PARTY_OWN = 0x7C, BS_PARTY_FOE = 0x80, BS_MY_STATUS = 0x8C;
+// BattleSetup (Phase 4 Teil 3, an 9 Kampf-Dumps): +0x10 Zustand (1 Kampf läuft, 2 vorbei), +0x30 1 = Trainerkampf,
+// +0x4A u16 Ort des Kampfs (Nummer wie der Fangort), +0x7C eigenes PokeParty*, +0x80 Gegner-PokeParty*, +0x8C
+// MyStatus-Objekt* (Block 17), +0xA0 Trainer-Daten* (nur im Trainerkampf; dort +8 = 720 bei Nicos einzigem Trainer –
+// vermutlich die ID, ungeprüft, daher nicht benutzt), +0xAC GameData*, +0xB0 MyItem-
+// Objekt* (Block 1), +0x14C Ergebnis (u8, wie S2/W2: 0 Niederlage, 1 Sieg – steht im Kampf schon auf 1 –, 2 Remis,
+// 3 Flucht, 4 Gegner flieht, 5 Fang). Nach dem Kampf: Team-Zeiger 0, Zustand 2, der Rest bleibt mit Ergebnis liegen
+// (bis zum nächsten Kampf).
+constexpr size_t BS_STATE = 0x10, BS_TRAINER = 0x30, BS_LOCATION = 0x4A, BS_PARTY_OWN = 0x7C, BS_PARTY_FOE = 0x80,
+                 BS_MY_STATUS = 0x8C, BS_TRAINER_DATA = 0xA0, BS_GAME_DATA = 0xAC, BS_MY_ITEM = 0xB0,
+                 BS_RESULT = 0x14C;
+constexpr uint32_t BS_STATE_RUNNING = 1, BS_STATE_DONE = 2;
+constexpr uint8_t BATTLE_RESULT_DEFEAT = 0, BATTLE_RESULT_VICTORY = 1, BATTLE_RESULT_DRAW = 2, BATTLE_RESULT_FLEE = 3,
+                  BATTLE_RESULT_FLEE_FOE = 4, BATTLE_RESULT_CAPTURE = 5;
 // BattleMon (wie S2/W2): +0 PokemonParam* (Kampf-Kopie), +0xC Art, +0xE KP max, +0x10 KP, +0x18 Level
 constexpr size_t BM_SRC = 0x00, BM_SPECIES = 0x0C, BM_MAX_HP = 0x0E, BM_HP = 0x10, BM_LEVEL = 0x18;
 
@@ -84,7 +94,12 @@ struct BattleSetupRef
     size_t offset = 0;
     bool running = false;                  // Team-Zeiger gesetzt (Kampf läuft); false = Rest nach dem Kampf
 };
+// Alle BattleSetups (laufend und Reste nach dem Kampf) – erkannt an MyStatus-, GameData- und MyItem-Zeiger
+std::vector<BattleSetupRef> findBattleSetups(const uint8_t* ram, size_t size, const SaveRef& save);
+// Das BattleSetup des laufenden Kampfs (eigenes und Gegner-Team gültig), sonst nullopt
 std::optional<BattleSetupRef> findBattleSetup(const uint8_t* ram, size_t size, const SaveRef& save);
+// Ergebnis-Feld (BS_RESULT) → PokéHub-Wert battle::Result
+int battleResult(uint8_t raw);
 // Live-Werte der Pokémon im Kampf (BattleMons) je Schlüssel – nur sinnvoll, solange ein Kampf läuft
 std::vector<BattleMonStats> findBattleMons(const uint8_t* ram, size_t size);
 } // namespace oras

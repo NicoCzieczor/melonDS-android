@@ -62,6 +62,8 @@ std::string describeBattle(const GameData& d, const LiveBattle& b)
     text += ": " + (foes.empty() ? std::string("?") : foes);
     if (const NamePair* at = d.mapLocation(b.map))
         text += " auf " + at->de;
+    else if (const NamePair* loc = b.label > 0 ? d.metLocation(b.label) : nullptr)   // ORAS: Ort aus dem Kampf
+        text += " auf " + loc->de;
     if (b.ended)
     {
         static const char* const names[] = {"Ende unbekannt", "gewonnen", "verloren", "unentschieden", "gefangen",

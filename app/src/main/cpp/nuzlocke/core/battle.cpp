@@ -70,9 +70,12 @@ bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<Part
             // Ohne Rest gilt das Ergebnis, das im laufenden Kampf zu sehen war (S2/W2).
             // Das Ergebnis aus dem laufenden Kampf beendet ihn nicht sofort – ein einzelner Lesevorgang ohne Struktur
             // (halb verschlüsseltes Team) hieße sonst zweimal derselbe Kampf.
+            // ORAS: der Rest hat keine Team-Zeiger mehr (firstKey 0) – dann zählt nur die Stelle. Ein neuer Kampf an
+            // derselben Stelle wäre wieder „laufend“, kein Rest.
             int rest = battle::Unknown;
             for (const BattleCandidate& c : cands)
-                if (sameAs(c.battle, *cur) && (c.rawResult & 7))
+                if ((sameAs(c.battle, *cur) || (!c.active && !c.battle.firstKey && c.battle.address == cur->address))
+                    && (c.rawResult & 7))
                     rest = c.rawResult & 7;
             if (rest != battle::Unknown || ++missed >= END_AFTER || (act && !sameAs(act->battle, *cur)))
             {

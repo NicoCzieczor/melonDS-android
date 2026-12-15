@@ -247,20 +247,54 @@ std::optional<size_t> oras::findGameData(const uint8_t* ram, size_t size, const 
     return std::nullopt;
 }
 
-std::optional<BattleSetupRef> oras::findBattleSetup(const uint8_t* ram, size_t size, const SaveRef& save)
+std::vector<BattleSetupRef> oras::findBattleSetups(const uint8_t* ram, size_t size, const SaveRef& save)
 {
-    // Zeigt auf MyStatus (Block-17-Objekt); im Kampf zeigen +0x7C/+0x80 auf zwei Teams mit gültigen Pokémon
+    // Zeigt auf MyStatus (Block 17), GameData und MyItem (Block 1) – das Kampfsystem hat eine eigene Struktur mit
+    // MyStatus-Zeiger, aber ohne die anderen beiden. Im Kampf zeigen +0x7C/+0x80 auf zwei Teams mit gültigen Pokémon;
+    // danach sind beide 0 und der Zustand 2 (Rest mit Ergebnis).
+    std::vector<BattleSetupRef> out;
+    const std::optional<size_t> gd = findGameData(ram, size, save);
+    if (!gd)
+        return out;
+    const uint32_t gameData = addrOf(*gd), myItem = addrOf(save.blocks[1] - 4);
     for (size_t o = BS_MY_STATUS; o + 4 <= size; o += 4)
     {
         if (u32(ram, o) != save.myStatusObject)
             continue;
         const size_t bs = o - BS_MY_STATUS;
+        if (bs + BS_RESULT + 4 > size || u32(ram, bs + BS_GAME_DATA) != gameData || u32(ram, bs + BS_MY_ITEM) != myItem)
+            continue;
         const std::optional<PartyCopy> own = readPokeParty(ram, size, ptrAt(ram, size, bs + BS_PARTY_OWN));
         const std::optional<PartyCopy> foe = readPokeParty(ram, size, ptrAt(ram, size, bs + BS_PARTY_FOE));
         if (own && foe && own->count >= 1 && foe->count >= 1 && own->mons[0].valid && foe->mons[0].valid)
-            return BattleSetupRef{bs, true};
+            out.push_back({bs, true});
+        else if (u32(ram, bs + BS_PARTY_OWN) == 0 && u32(ram, bs + BS_PARTY_FOE) == 0
+                 && u32(ram, bs + BS_STATE) == BS_STATE_DONE)
+            out.push_back({bs, false});
     }
+    return out;
+}
+
+std::optional<BattleSetupRef> oras::findBattleSetup(const uint8_t* ram, size_t size, const SaveRef& save)
+{
+    for (const BattleSetupRef& b : findBattleSetups(ram, size, save))
+        if (b.running)
+            return b;
     return std::nullopt;
+}
+
+int oras::battleResult(uint8_t raw)
+{
+    switch (raw)
+    {
+    case BATTLE_RESULT_DEFEAT: return battle::Lose;
+    case BATTLE_RESULT_VICTORY: return battle::Win;
+    case BATTLE_RESULT_DRAW: return battle::Draw;
+    case BATTLE_RESULT_FLEE: return battle::PlayerFled;
+    case BATTLE_RESULT_FLEE_FOE: return battle::EnemyFled;
+    case BATTLE_RESULT_CAPTURE: return battle::Captured;
+    default: return battle::Unknown;
+    }
 }
 
 std::vector<BattleMonStats> oras::findBattleMons(const uint8_t* ram, size_t size)
@@ -474,12 +508,53 @@ public:
         return readSaveORAS(d, general);
     }
 
-    // --- Kämpfe: Kampfart und Ergebnis kommen in Phase 4 Teil 3 (braucht weitere Dumps) ---
-    std::vector<BattleCandidate> findBattles(const uint8_t*, size_t, const std::vector<PartyCopy>&) const override
+    // --- Kämpfe (Phase 4 Teil 3) ---
+    std::vector<BattleCandidate> findBattles(const uint8_t* ram, size_t size,
+                                             const std::vector<PartyCopy>& parties) const override
     {
-        return {};
+        std::vector<BattleCandidate> out;
+        // Kein Kampf läuft → findParties hat nur das Live-Team gefunden. Ein Rest wird nur gebraucht, wenn gerade ein
+        // Kampf zu Ende geht – dann sucht BattleWatch ohnehin weiter (findet hier den Rest mit Ergebnis).
+        const std::optional<SaveRef> save = findSave(ram, size);
+        const std::optional<size_t> gd = save ? findGameData(ram, size, *save) : std::nullopt;
+        if (!gd)
+            return out;
+        (void)parties;
+        for (const BattleSetupRef& bs : findBattleSetups(ram, size, *save))
+        {
+            const uint8_t* b = ram + bs.offset;
+            BattleCandidate c;
+            LiveBattle& lb = c.battle;
+            lb.address = addrOf(bs.offset);
+            lb.map = gameDataZone(ram, size, *gd);
+            lb.label = int(u16(b, BS_LOCATION));
+            if (u32(b, BS_TRAINER) == 1)
+                lb.type |= battle::TRAINER;
+            c.active = bs.running;
+            if (bs.running)
+            {
+                const std::optional<PartyCopy> foe = readPokeParty(ram, size, ptrAt(ram, size, bs.offset + BS_PARTY_FOE));
+                for (int i = 0; foe && i < foe->count; i++)
+                    if (foe->mons[size_t(i)].valid)
+                    {
+                        std::array<uint8_t, PK_MAX_PARTY_SIZE> raw{};
+                        encryptPk6(foe->mons[size_t(i)].dec.data(), PK6_PARTY_SIZE, raw.data());
+                        lb.enemies.push_back(raw);
+                    }
+                lb.firstKey = foe ? foe->mons[0].key : 0;
+                // Mehrere wilde Gegner = Horde. Vorläufig wie ein Doppelkampf (zählt nicht als Begegnung) – die
+                // ORAS-Regeln (Horden, DexNav, Statics) klärt Phase 6. Trainer-Doppelkämpfe kennt das Modul noch nicht.
+                if (!(lb.type & battle::TRAINER) && lb.enemies.size() >= 2)
+                    lb.type |= battle::DOUBLES;
+                c.rawResult = 0;   // steht im Kampf schon auf „Sieg“ – erst der Rest danach zählt
+            }
+            else
+                c.rawResult = battleResult(b[BS_RESULT]);   // Rest: kein Gegner mehr (firstKey 0), nur die Stelle
+            out.push_back(std::move(c));
+        }
+        return out;
     }
-    bool knowsBattleResult() const override { return false; }
+    bool knowsBattleResult() const override { return true; }
 
     int starterMetLocation() const override { return 204; }   // Route 101, Lv 5 (wie Hub hub-save.js starterMet)
 };
