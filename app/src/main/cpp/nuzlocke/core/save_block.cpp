@@ -157,7 +157,8 @@ std::vector<bool> fightsDoneFrom(const GameData& data, const TrainerInfo& traine
     }
     for (size_t i = 0; i < data.fights.size(); i++)
     {
-        // ohne eigenen Marker (S2/W2 vorerst): geschafft, wenn eine spätere Arena geschafft ist
+        // ohne eigenen Marker (heute keiner mehr – Platin und S2/W2 haben alle einen): geschafft, wenn eine spätere
+        // Arena geschafft ist
         if (data.fights[i].done.kind == StoryMarker::None && i < upTo)
             done[i] = true;
         // Champ-Titel: alles geschafft (Top-Vier-Flags löscht das Spiel beim Betreten des Liga-Centers wieder)
