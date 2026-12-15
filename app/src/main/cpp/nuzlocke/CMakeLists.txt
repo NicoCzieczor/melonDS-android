@@ -23,6 +23,7 @@ add_library(nuzlocke_core STATIC
     core/nds_rom.cpp
     core/pk4.cpp
     core/pokedex.cpp
+    core/ram3ds.cpp
     core/recorder.cpp
     core/rom_data.cpp
     core/run_state.cpp
@@ -44,8 +45,8 @@ if (MSVC)
 endif()
 
 # Prüfwerkzeug ohne Oberfläche (rechnet mit nuzlocke-core, Vergleich mit dem Hub per tools/pokehub/check-*.mjs).
-# Nicht auf Android: Dort liegt nur eine Kopie von core/ (scripts/sync-core-android.sh), tools/ fehlt.
-if (NOT ANDROID)
+# Nur hier im Desktop-Fork: Android und Azahar bekommen eine Kopie ohne tools/ (scripts/sync-core-*.sh).
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/nuzlocke_check.cpp")
     add_executable(nuzlocke_check tools/nuzlocke_check.cpp tools/duo_client_test.cpp tools/duo_pipe.cpp
                                   tools/live5_test.cpp)
     target_link_libraries(nuzlocke_check PRIVATE nuzlocke_core)
