@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <string>
+#include <tuple>
 
 namespace nuzlocke {
 
@@ -116,6 +118,9 @@ std::vector<std::vector<EvolutionStep>> evolutionPaths(const GameData& data, int
         {
             if (evos[i].to <= 0 || evos[i].to > data.speciesCount())
                 continue;
+            // Weiteres Ziel, das schon ein früherer Eintrag hat (Tag + Nacht, Schönheit oder Tausch) → kein eigener Weg
+            if (std::any_of(evos.begin(), evos.begin() + i, [&](const Evolution& e) { return e.to == evos[i].to; }))
+                continue;
             current.push_back({evos[i].to, id, i});
             walk(evos[i].to);
             current.pop_back();
@@ -152,6 +157,7 @@ std::string describeEvolution(const GameData& d, const Evolution& e)
     if (m == "level_beauty") return "Lv.-Up mit hoher Schönheit";
     if (m == "use_item_male") return item + " (♂)";
     if (m == "use_item_female") return item + " (♀)";
+    if (m == "level_with_held_item") return "Lv.-Up, trägt " + item;   // Tag + Nacht (describeEvolutionsTo)
     if (m == "level_with_held_item_day") return "Lv.-Up tagsüber, trägt " + item;
     if (m == "level_with_held_item_night") return "Lv.-Up nachts, trägt " + item;
     if (m == "level_know_move")
@@ -164,6 +170,52 @@ std::string describeEvolution(const GameData& d, const Evolution& e)
     if (m == "level_moss_rock") return "Lv.-Up am Moosfelsen (Ewigwald)";
     if (m == "level_ice_rock") return "Lv.-Up am Eisfelsen (Route 217)";
     return m;
+}
+
+std::string describeEvolutionsTo(const GameData& d, const SpeciesInfo& from, int to)
+{
+    std::vector<Evolution> list;
+    for (const Evolution& e : from.evolutions)
+        if (e.to == to)
+            list.push_back(e);
+    // Tag- und Nacht-Fassung derselben Bedingung → eine ohne Tageszeit („level_happiness_day“ + „…_night“ = „level_happiness“)
+    auto base = [](const std::string& m) {
+        for (const char* suffix : {"_day", "_night"})
+        {
+            const size_t n = std::char_traits<char>::length(suffix);
+            if (m.size() > n && m.compare(m.size() - n, n, suffix) == 0)
+                return m.substr(0, m.size() - n);
+        }
+        return std::string();
+    };
+    std::vector<bool> used(list.size(), false);
+    std::vector<std::string> texts;
+    for (size_t i = 0; i < list.size(); i++)
+    {
+        if (used[i])
+            continue;
+        Evolution e = list[i];
+        const std::string b = base(e.method);
+        if (!b.empty())
+            for (size_t j = i + 1; j < list.size(); j++)
+            {
+                const Evolution& o = list[j];
+                if (!used[j] && o.method != e.method && base(o.method) == b
+                    && std::tie(o.level, o.item, o.move, o.species, o.beauty) == std::tie(e.level, e.item, e.move, e.species, e.beauty))
+                {
+                    used[j] = true;
+                    e.method = b;
+                    break;
+                }
+            }
+        const std::string text = describeEvolution(d, e);
+        if (std::find(texts.begin(), texts.end(), text) == texts.end())
+            texts.push_back(text);
+    }
+    std::string out;
+    for (size_t i = 0; i < texts.size(); i++)
+        out += (i ? " oder " : "") + texts[i];
+    return out;
 }
 
 std::string genderText(int g)

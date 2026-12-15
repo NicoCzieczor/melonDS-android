@@ -1756,7 +1756,7 @@ json speciesDetail(const GameData& d, int id, int form)
         {
             std::string cond;
             if (step.evolution >= 0)
-                cond = describeEvolution(d, d.species[size_t(step.from)].evolutions[size_t(step.evolution)]);
+                cond = describeEvolutionsTo(d, d.species[size_t(step.from)], step.species);
             steps.push_back({{"id", step.species}, {"name", d.species[size_t(step.species)].de}, {"cond", cond}});
         }
         paths.push_back(std::move(steps));

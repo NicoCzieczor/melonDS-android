@@ -13,6 +13,7 @@ namespace nuzlocke {
 class GameData;
 struct Evolution;
 struct BattleData;
+struct SpeciesInfo;
 
 // Teilwort im deutschen oder englischen Namen (Groß/Klein egal, auch bei Umlauten) oder Nummer („39“, „#039“).
 // Leere Suche = alle Pokémon. Ergebnis aufsteigend nach Nummer.
@@ -32,10 +33,14 @@ struct EvolutionStep
     int evolution = -1;
 };
 // Alle Wege von der Grundstufe der Familie bis zu jeder Endstufe (Evoli: 7 Wege). Mindestens ein Weg mit einem Schritt.
+// Mehrere Entwicklungen zum selben Ziel (Barschwa: Schönheit oder Tausch) sind ein Weg – evolution = die erste davon.
 std::vector<std::vector<EvolutionStep>> evolutionPaths(const GameData& data, int species);
 
 // „Lv. 16“, „Donnerstein“, „Zuneigung, tagsüber“, „Lv.-Up am Kraterberg“ …
 std::string describeEvolution(const GameData& data, const Evolution& evo);
+// Alle Entwicklungen von from zu to in einem Text: dieselbe Bedingung tagsüber und nachts = ohne Tageszeit (so legt der
+// Randomizer „Entwicklungen erleichtern“ die Tausch-Entwicklungen an: „Lv.-Up, trägt Metallmantel“), sonst mit „oder“
+std::string describeEvolutionsTo(const GameData& data, const SpeciesInfo& from, int to);
 
 // „87,5 % ♂ · 12,5 % ♀“, „nur ♂“, „geschlechtslos“
 std::string genderText(int gender);
