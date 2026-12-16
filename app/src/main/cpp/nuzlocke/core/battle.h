@@ -89,6 +89,7 @@ private:
     int activeResult = 0;            // letztes eindeutiges Ergebnis im laufenden Kampf (battle::Result; S2/W2)
     uint64_t lastSig = 0;            // Fingerabdruck der Team-Strukturen beim letzten Suchen
     bool haveSig = false;
+    bool waiting = false;            // Struktur schon im RAM, aber Kampf-Engine noch nicht gestartet (ORAS Angeln)
 };
 
 // Eine Kampf-Struktur im RAM (laufend oder Rest, GameModule::findBattles). active = Kampf läuft.
@@ -96,6 +97,9 @@ struct BattleCandidate
 {
     LiveBattle battle;
     bool active = false;
+    // Darf einen neuen Kampf starten? false = Struktur nur vorbereitet (z. B. ORAS beim Angeln vor dem Kampf, noch
+    // ohne BattleMons); ein bereits laufender Kampf bleibt bei active = true trotzdem aktiv (Abbau-Lücke am Kampfende).
+    bool canStart = true;
     // Ergebnis (Bits 0–2 = battle::Result): Platin im Rest nach dem Kampf (Feld roh), S2/W2 schon im laufenden Kampf
     // (übersetzt, 0 = steht noch nicht fest)
     int rawResult = 0;

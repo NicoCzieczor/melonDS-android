@@ -544,10 +544,18 @@ public:
                         lb.enemies.push_back(raw);
                     }
                 lb.firstKey = foe ? foe->mons[0].key : 0;
-                // Mehrere wilde Gegner = Horde. Vorläufig wie ein Doppelkampf (zählt nicht als Begegnung) – die
-                // ORAS-Regeln (Horden, DexNav, Statics) klärt Phase 6. Trainer-Doppelkämpfe kennt das Modul noch nicht.
+                // Mehrere wilde Gegner (Horde / Doppel): zählt nicht als Begegnung (ORAS Phase 6). Trainer-Doppelkämpfe
+                // und Static-Flags kennt das Modul noch nicht (kein Dump vorhanden).
                 if (!(lb.type & battle::TRAINER) && lb.enemies.size() >= 2)
                     lb.type |= battle::DOUBLES;
+                // ORAS legt BattleSetup + Gegner-Team schon beim Angeln an, bevor überhaupt ein Kampf startet – entkommt
+                // das Pokémon an der Angel, verschwindet die Struktur ohne Kampf. Ein echter Kampf startet erst, wenn
+                // BS_STATE == 1 und die Kampf-Engine ein BattleMon für den Gegner angelegt hat.
+                const auto bms = findBattleMons(ram, size);
+                const bool hasFoeMon = lb.firstKey != 0
+                                       && std::any_of(bms.begin(), bms.end(),
+                                                      [&](const BattleMonStats& m) { return m.key == lb.firstKey; });
+                c.canStart = (u32(b, BS_STATE) == BS_STATE_RUNNING) && hasFoeMon;
                 c.rawResult = 0;   // steht im Kampf schon auf „Sieg“ – erst der Rest danach zählt
             }
             else

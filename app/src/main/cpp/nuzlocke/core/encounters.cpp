@@ -16,7 +16,7 @@ std::string encounterKind(const LiveBattle& b)
     if (b.type & ROAMER)
         return "roamer";
     if (b.type & DOUBLES)
-        return "double";   // zwei Wilde oder mit Begleiter (KI-Partner) – zählt nicht (10.1)
+        return b.enemies.size() > 2 ? "horde" : "double";   // zwei Wilde, Horde (ORAS) oder mit Begleiter – zählt nicht (10.1)
     if (b.status & STATUS_HONEY_TREE)
         return "honey";
     if (b.status & (STATUS_LEGENDARY | STATUS_GIRATINA))
@@ -50,8 +50,9 @@ std::optional<RunEncounter> encounterFromBattle(const GameData& d, const LiveBat
 std::string describeBattle(const GameData& d, const LiveBattle& b)
 {
     const std::string kind = encounterKind(b);
-    std::string text = kind.empty() ? "Trainerkampf" : kind == "double" ? "Doppelkampf (wild)" : kind == "static" ? "Static-Kampf"
-                     : kind == "honey" ? "Honigbaum-Kampf" : kind == "roamer" ? "Wanderndes Pokémon" : "Wildkampf";
+    std::string text = kind.empty() ? "Trainerkampf" : kind == "horde" ? "Horde" : kind == "double" ? "Doppelkampf (wild)"
+                     : kind == "static" ? "Static-Kampf" : kind == "honey" ? "Honigbaum-Kampf"
+                     : kind == "roamer" ? "Wanderndes Pokémon" : "Wildkampf";
     std::string foes;
     for (const auto& raw : b.enemies)
         if (auto p = readPokemon(d, raw.data(), partyMonSize(d)))
@@ -397,7 +398,8 @@ EncounterEval evaluateEncounters(const GameData& d, const RunState& run)
             continue;
         }
         std::string why;
-        if (e.kind == "double") why = "Doppelkampf";
+        if (e.kind == "horde") why = "Horde";
+        else if (e.kind == "double") why = "Doppelkampf";
         else if (e.kind == "static") why = "Static";
         else if (e.kind == "honey") why = "Honigbaum";
         else if (e.kind == "roamer") why = "Wanderndes Pokémon";
@@ -579,6 +581,7 @@ BattleVerdict judgeBattle(const GameData& d, const EncounterEval& ev, const Live
         v.text = where + " schon erledigt";
         return v;
     }
+    if (kind == "horde") { v.kind = BattleVerdict::Double; v.text = "Horde – zählt nicht"; return v; }
     if (kind == "double") { v.kind = BattleVerdict::Double; v.text = "Doppelkampf – zählt nicht"; return v; }
     if (kind != "wild" && kind != "safari") { v.kind = BattleVerdict::Exempt; v.text = "Static – frei"; return v; }
     if (shiny)

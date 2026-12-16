@@ -41,8 +41,8 @@ bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<Part
     for (const PartyCopy& p : parties)
         for (uint64_t v : {uint64_t(p.offset), uint64_t(p.count), p.mons[0].key, uint64_t(p.mons[0].valid)})
             sig = (sig ^ v) * 1099511628211ull;
-    // Während eines Kampfs immer suchen: das Ergebnis steht in der Struktur, bevor die Kopie verschwindet
-    if (haveSig && sig == lastSig && !cur && !pending)
+    // Während eines Kampfs oder einer vorbereiteten Struktur (ORAS Angeln) immer suchen
+    if (haveSig && sig == lastSig && !cur && !pending && !waiting)
         return false;
     haveSig = true;
     lastSig = sig;
@@ -77,7 +77,7 @@ bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<Part
                 if ((sameAs(c.battle, *cur) || (!c.active && !c.battle.firstKey && c.battle.address == cur->address))
                     && (c.rawResult & 7))
                     rest = c.rawResult & 7;
-            if (rest != battle::Unknown || ++missed >= END_AFTER || (act && !sameAs(act->battle, *cur)))
+            if (rest != battle::Unknown || ++missed >= END_AFTER || (act && act->canStart && !sameAs(act->battle, *cur)))
             {
                 auto done = std::make_shared<LiveBattle>(*cur);
                 done->ended = true;
@@ -91,17 +91,26 @@ bool BattleWatch::update(const uint8_t* ram, size_t size, const std::vector<Part
     }
     if (!cur)
     {
-        // Ein neuer Kampf gilt erst, wenn er zweimal in Folge gefunden wurde (wie „zweimal gleich“ beim Spielstand)
-        if (act && pending && sameAs(act->battle, *pending))
+        // Ein neuer Kampf gilt erst, wenn er zweimal in Folge wirklich läuft (canStart, z. B. mit BattleMons in ORAS)
+        if (act && act->canStart)
         {
-            cur = std::make_shared<const LiveBattle>(act->battle);
-            pending.reset();
-            missed = 0;
-            activeResult = act->rawResult & 7;
-            changed = true;
+            waiting = false;
+            if (pending && sameAs(act->battle, *pending))
+            {
+                cur = std::make_shared<const LiveBattle>(act->battle);
+                pending.reset();
+                missed = 0;
+                activeResult = act->rawResult & 7;
+                changed = true;
+            }
+            else
+                pending = std::make_shared<const LiveBattle>(act->battle);
         }
         else
-            pending = act ? std::make_shared<const LiveBattle>(act->battle) : nullptr;
+        {
+            pending.reset();
+            waiting = act != nullptr;
+        }
     }
     return changed;
 }
