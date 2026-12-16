@@ -830,6 +830,17 @@ std::string duoNick(const GameData& d, const duo::Mon& m)
     return m.egg ? std::string("EI") : m.nick.empty() ? speciesName(d, m.species) : m.nick;
 }
 
+// Wesen-Wirkung kurz für Kacheln/Details: „+Vert. −Sp.Ang.“ oder „Neutral“ (leer bei unbekannt)
+std::string natureEffectText(int nature)
+{
+    if (nature < 0 || nature >= 25)
+        return {};
+    static const char* SHORT[5] = {"Ang.", "Vert.", "Init.", "Sp.Ang.", "Sp.Vert."};
+    if (nature / 5 == nature % 5)
+        return "Neutral";
+    return std::string("+") + SHORT[nature / 5] + " −" + SHORT[nature % 5];
+}
+
 // Ein Pokémon einer Duo-Seite, Felder wie mon() – live = Werte aus dem Broadcast des Partners (oder nullptr)
 json duoMon(const GameData& d, const duo::Mon& m, const duo::LiveMon* live)
 {
@@ -849,6 +860,24 @@ json duoMon(const GameData& d, const duo::Mon& m, const duo::LiveMon* live)
         level = live->level;
     }
     const bool team = m.area == "team";
+    json moves = json::array();
+    if (!m.egg)
+    {
+        for (size_t i = 0; i < m.moves.size(); i++)
+        {
+            const int id = m.moves[i];
+            const bool ok = id > 0 && id < int(d.moves.size());
+            const int base = ok ? d.moves[id].pp : 0;
+            const int maxPp = base + base * (i < m.ppUps.size() ? m.ppUps[i] : 0) / 5;
+            moves.push_back({
+                {"name", ok ? d.moves[id].de : "#" + std::to_string(id)},
+                {"type", ok ? d.moves[id].type : -1},
+                {"cat", ok ? categoryKey(d.moves[id].category) : std::string("status")},
+                {"pp", i < m.pp.size() ? m.pp[i] : maxPp},
+                {"maxPp", maxPp},
+            });
+        }
+    }
     return {
         {"key", m.key},
         {"nick", duoNick(d, m)},
@@ -868,6 +897,11 @@ json duoMon(const GameData& d, const duo::Mon& m, const duo::LiveMon* live)
         {"shiny", m.shiny},
         {"fromBattle", false},   // welches Pokémon gerade kämpft, steht nicht im Broadcast (nur „Kampf läuft“)
         {"types", b ? typeList(b->types) : json::array()},
+        {"item", itemName(d, m.item)},
+        {"nature", m.nature >= 0 && m.nature < int(d.natures.size()) ? d.natures[size_t(m.nature)].de : std::string()},
+        {"natureEffect", natureEffectText(m.nature)},
+        {"ability", m.ability > 0 && m.ability < int(d.abilities.size()) ? d.abilities[m.ability].de : std::string()},
+        {"moves", std::move(moves)},
         {"metLocation", placeName(d, m.met)},
         {"eggLocation", placeName(d, m.eggMet)},
         {"metLevel", m.metLevel},

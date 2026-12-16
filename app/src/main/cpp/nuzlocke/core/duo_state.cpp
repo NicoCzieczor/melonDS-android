@@ -15,10 +15,13 @@ using json = nlohmann::json;
 
 namespace {
 
-// Höchste Artnummer aller unterstützten Spiele (S2/W2: 649) und höchste Box (S2/W2: 24 Boxen) – ob die Art im Spiel
-// des Lesers vorkommt, prüfen die Ansichten (validSpecies); hier fällt nur Unsinn weg
-constexpr int MAX_SPECIES = 649;
-constexpr int MAX_BOX = 23;
+// Höchste Artnummer aller unterstützten Spiele (ORAS: 721) und höchste Box (ORAS: 31 Boxen, 0–30) – ob die Art im
+// Spiel des Lesers vorkommt, prüfen die Ansichten (validSpecies); hier fällt nur Unsinn weg
+constexpr int MAX_SPECIES = 721;
+constexpr int MAX_BOX = 30;
+constexpr int MAX_MOVE = 1000;
+constexpr int MAX_ABILITY = 300;
+constexpr int MAX_ITEM = 1000;
 
 const char* areaName(MonArea a)
 {
@@ -139,6 +142,27 @@ std::optional<Mon> monFromJson(const json& j)
     if (m.hp > m.maxHp)
         m.hp = m.maxHp;
     m.status = num(j, "status", 0, 255, 0);
+    m.nature = num(j, "nat", 0, 24, -1);
+    m.ability = num(j, "ab", 0, MAX_ABILITY, 0);
+    m.item = num(j, "item", 0, MAX_ITEM, 0);
+    auto readInts = [&](const char* key, int lo, int hi, std::vector<int>& dst) {
+        const auto it = j.find(key);
+        if (it == j.end() || !it->is_array())
+            return;
+        for (const json& v : *it)
+        {
+            if (dst.size() >= 4)
+                break;
+            if (!v.is_number_integer())
+                continue;
+            const long long x = v.get<long long>();
+            if (x >= lo && x <= hi)
+                dst.push_back(int(x));
+        }
+    };
+    readInts("mv", 1, MAX_MOVE, m.moves);
+    readInts("pp", 0, 99, m.pp);
+    readInts("ppUp", 0, 3, m.ppUps);
     return m;
 }
 
@@ -217,6 +241,20 @@ Side buildSide(const SaveContents& live, const RunState* run)
         m.hp = ms.hp;
         m.maxHp = ms.maxHp;
         m.status = p.inParty ? int(p.status & 0xFF) : 0;
+        if (p.inParty && !p.egg)
+        {
+            m.nature = p.nature;
+            m.ability = p.ability;
+            m.item = p.item;
+            for (size_t k = 0; k < p.moves.size() && k < 4; k++)
+            {
+                if (p.moves[k] <= 0)
+                    continue;
+                m.moves.push_back(p.moves[k]);
+                m.pp.push_back(k < p.pp.size() ? p.pp[k] : 0);
+                m.ppUps.push_back(k < p.ppUps.size() ? p.ppUps[k] : 0);
+            }
+        }
         if (run)
         {
             const auto it = run->mons.find(ms.id);
@@ -299,6 +337,12 @@ json sideToJson(const Side& s)
         if (!m.linkDeath.empty()) j["linkDeath"] = m.linkDeath;
         if (m.deathMs) j["deathMs"] = m.deathMs;
         if (m.status) j["status"] = m.status;
+        if (m.nature >= 0) j["nat"] = m.nature;
+        if (m.ability > 0) j["ab"] = m.ability;
+        if (m.item > 0) j["item"] = m.item;
+        if (!m.moves.empty()) j["mv"] = m.moves;
+        if (!m.pp.empty()) j["pp"] = m.pp;
+        if (!m.ppUps.empty()) j["ppUp"] = m.ppUps;
         mons.push_back(std::move(j));
     }
     json out = {{"name", s.name}, {"tid", s.tid}, {"sid", s.sid}, {"game", s.game}, {"playTime", s.playTime},

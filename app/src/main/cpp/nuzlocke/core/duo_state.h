@@ -35,7 +35,7 @@ namespace duo {
 
 inline constexpr const char* APP = "pokehub-emu";
 inline constexpr int VERSION = 1;
-inline constexpr size_t MAX_MONS = 1000;   // Platin 6 + 18 × 30 + 2 = 548, S2/W2 6 + 24 × 30 + 2 = 728, dazu Tote/Freigelassene
+inline constexpr size_t MAX_MONS = 1200;   // Platin 548, S2/W2 728, ORAS 6 + 31 × 30 + 2 = 938, dazu Tote/Freigelassene
 
 struct Mon
 {
@@ -54,6 +54,13 @@ struct Mon
     long long deathMs = 0;          // wann gestorben (Uhr des Besitzers, RunMon::deathMs) – kennzeichnet genau diesen Tod
     int hp = 0, maxHp = 0;
     int status = 0;                 // Status-Bits (nur Team)
+    // Optional (ab ORAS Phase 7, nur Team, ältere Apps lassen sie weg): Wesen, Fähigkeit, Item, Attacken + AP
+    int nature = -1;                // 0–24 (-1 = unbekannt)
+    int ability = 0;
+    int item = 0;
+    std::vector<int> moves;         // bis zu 4 Attacken-IDs
+    std::vector<int> pp;            // aktuelle AP je Attacke
+    std::vector<int> ppUps;         // AP-Plus (0–3) je Attacke
 };
 
 struct Side
