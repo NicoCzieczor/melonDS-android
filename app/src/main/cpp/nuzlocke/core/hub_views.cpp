@@ -942,7 +942,10 @@ json duoPage(const GameData& d, const json& status, const duo::Shared& shared, i
     if (!duo::sameGame(shared))
     {
         auto label = [](const std::string& key) {
-            return key == "platinum" ? std::string("Platin") : key == "b2w2" ? std::string("Schwarz 2 / Weiß 2") : key;
+            return key == "platinum" ? std::string("Platin")
+                 : key == "b2w2" ? std::string("Schwarz 2 / Weiß 2")
+                 : key == "oras" ? std::string("Omega Rubin / Alpha Saphir")
+                 : key;
         };
         out["mismatch"] = (partner->name.empty() ? std::string("Dein Partner") : partner->name) + " spielt "
                         + label(partner->game) + ", du " + label(me->game)
