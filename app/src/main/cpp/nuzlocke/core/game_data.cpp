@@ -230,6 +230,10 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
         if (auto fs = j.find("fights"); fs != j.end())
             for (const json& f : *fs)
             {
+                // Editions-Kämpfe (ORAS: Team Magma / Team Aqua) – die andere Edition fällt weg, wenn eine gewählt ist
+                const std::string v = get<std::string>(f, "v");
+                if (!variant.empty() && !v.empty() && v != variant)
+                    continue;
                 auto pair = [&](const char* key) {
                     auto it = f.find(key);
                     return it == f.end() ? NamePair{} : NamePair{"", get<std::string>(*it, "de"), get<std::string>(*it, "en")};
@@ -238,6 +242,7 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                 x.key = get<std::string>(f, "key");
                 x.cls = get<std::string>(f, "cls");
                 x.kind = pair("kind");
+                x.altKind = pair("kindAlt");
                 x.name = pair("name");
                 x.place = pair("place");
                 x.rival = get<bool>(f, "rival");
@@ -258,7 +263,9 @@ std::unique_ptr<GameData> GameData::fromJson(const std::string& text, std::strin
                 else if (x.badge >= 0)
                     x.done = {StoryMarker::Badge, x.badge, 1};   // ältere Datendatei ohne „done“
                 x.sprite = get<std::string>(f, "sprite", "");
+                x.altSprite = get<std::string>(f, "spriteAlt", "");
                 x.partnerRival = get<bool>(f, "partnerRival", false);
+                x.partner = get<std::string>(f, "partner", "");
                 d->fights.push_back(std::move(x));
             }
         d->trainerSprites = get<std::string>(j, "trainerSprites", "");

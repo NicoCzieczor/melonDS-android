@@ -39,7 +39,8 @@ constexpr size_t MISC = 0x04200;          // (11) Geld u32 @+8, Orden-Bits u8 @+
 constexpr size_t BOX_LAYOUT = 0x04400;    // (12) Boxnamen je 0x22 Byte, Hintergründe @+0x41E, aktuelle Box @+0x43F
 constexpr size_t TRAINER = 0x14000;       // (17) MyStatus6
 constexpr size_t PARTY = 0x14200;         // (18) 6 × 260 Byte, dahinter u8 Anzahl
-constexpr size_t EVENT_WORK = 0x14A00;    // (19) Skript-Variablen und -Flags (für Story-Marker später)
+constexpr size_t EVENT_WORK = 0x14A00;    // (19) Skript-Variablen und -Flags
+constexpr size_t HALL_OF_FAME = 0x19E00;  // (36) Ruhmeshalle: erster Eintrag (u16 Art @+0 ≠ 0 = Champ geschafft)
 constexpr size_t DAYCARE = 0x1BC00;       // (38) 2 Pensionen à 0x1F0: je 2 Plätze (u8 belegt, u32 EP @+4, PK6 @+8)
 constexpr size_t BOXES = 0x33000;         // (56) 31 × 30 × 232 Byte, lückenlos
 

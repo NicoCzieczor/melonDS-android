@@ -138,7 +138,8 @@ std::optional<SaveRef> oras::saveAt(const uint8_t* ram, size_t size, size_t save
     // Lage der Blöcke, die PokéHub liest, muss zu save_oras.h passen (sonst ist es kein ORAS-Spielstand)
     if (r.fileOffsets[4] != SITUATION || r.fileOffsets[6] != PLAY_TIME || r.fileOffsets[11] != MISC
         || r.fileOffsets[12] != BOX_LAYOUT || r.fileOffsets[17] != TRAINER || r.fileOffsets[18] != PARTY
-        || r.fileOffsets[19] != EVENT_WORK || r.fileOffsets[38] != DAYCARE || r.fileOffsets[56] != BOXES)
+        || r.fileOffsets[19] != EVENT_WORK || r.fileOffsets[36] != HALL_OF_FAME || r.fileOffsets[38] != DAYCARE
+        || r.fileOffsets[56] != BOXES)
         return std::nullopt;
     r.myStatusObject = u32(ram, table + 17 * 4);
     return r;
@@ -502,7 +503,8 @@ public:
     }
     std::vector<size_t> watchedBytes(const GameData&) const override
     {
-        return {PLAYER_ZONE, PLAYER_ZONE + 1};   // Ortswechsel sofort sehen; Story-Marker kommen in Phase 9
+        // Ortswechsel und Ruhmeshalle (Champ geschafft) sofort bemerken; Orden hängen schon im Trainer-Block (MONEY + 4)
+        return {PLAYER_ZONE, PLAYER_ZONE + 1, HALL_OF_FAME, HALL_OF_FAME + 1};
     }
 
     SaveContents readSave(const GameData& d, const uint8_t* general, const uint8_t*) const override

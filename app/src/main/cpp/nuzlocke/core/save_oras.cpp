@@ -41,7 +41,10 @@ TrainerInfo readTrainerORAS(const GameData& data, const uint8_t* s)
         tr.badgeCount += tr.badges[size_t(i)];
     }
     tr.playTime = readPlayTimeORAS(s);
-    // gameClear, Rivale: später (Story-Marker, ORAS Phase 9)
+    // Erster Eintrag der Ruhmeshalle (PKHeX HallOfFame6 / Hub oras-save.js): Art != 0 = Champ geschafft
+    tr.gameClear = u16(s, HALL_OF_FAME) != 0;
+    // Rivale hängt in ORAS fest am Geschlecht des Spielers (0 = Junge → Maike, 1 = Mädchen → Brix)
+    tr.rival = (tr.gender & 1) ? "Brix" : "Maike";
     return tr;
 }
 
@@ -79,7 +82,7 @@ SaveContents readSaveORAS(const GameData& data, const uint8_t* s)
         out.daycare.push_back(std::move(d));
     }
 
-    // Story-Kämpfe: noch keine Daten (ORAS Phase 9) → leer
+    // Story-Kämpfe: über Orden und Ruhmeshalle (kein ORAS-Decomp)
     out.fightsDone = fightsDoneByBadges(data, out.trainer.badges, out.trainer.gameClear);
 
     out.currentBox = s[CURRENT_BOX];

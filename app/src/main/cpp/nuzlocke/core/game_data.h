@@ -176,7 +176,10 @@ struct Fight
     int badge = -1;               // Arena: Orden-Bit (0 Kohle … 7 Leucht, wie TrainerInfo::badges), sonst -1
     StoryMarker done;             // woran „gewonnen“ erkannt wird
     std::string sprite;           // Trainer-Bild: GameData::trainerSprites + sprite + „.png“ (leer = keins)
+    std::string altSprite;        // alternatives Trainer-Bild (ORAS: Brix statt Maike bei Spielerin)
+    NamePair altKind;             // alternative Klasse (ORAS: „Rivale“ für Brix statt „Rivalin“ für Maike)
     bool partnerRival = false;    // Mehrfachkampf, der Rivale kämpft an der Seite des Spielers
+    std::string partner;          // fester Partner im Mehrfachkampf (z. B. „Troy“ auf Insel im Süden)
 };
 
 // Karte (Map-Header) im Spiel; die aktuelle steht im Spielstand (save_block readPlayerLocation, CLAUDE.md 8.3)
@@ -272,9 +275,10 @@ public:
     // Stadt o. ä. zu einer Fangort-Nummer; nullptr = keine
     const PlaceAnchor* anchorOfLoc(int loc) const;
     // Adresse des Trainer-Bilds eines Kampfs bzw. des Orden-Bilds zu einem Bit; "" = keins
-    std::string trainerImage(const Fight& f) const
+    std::string trainerImage(const Fight& f, bool alt = false) const
     {
-        return f.sprite.empty() || trainerSprites.empty() ? std::string() : trainerSprites + f.sprite + ".png";
+        const std::string& sp = (alt && !f.altSprite.empty()) ? f.altSprite : f.sprite;
+        return sp.empty() || trainerSprites.empty() ? std::string() : trainerSprites + sp + ".png";
     }
     std::string badgeImage(int bit) const { return bit >= 0 && bit < 8 ? badgeImages[size_t(bit)] : std::string(); }
 };

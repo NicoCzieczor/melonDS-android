@@ -597,22 +597,26 @@ json runPage(const GameData& d, const RunState* run, const SaveContents* live)
     for (size_t i = 0; i < d.fights.size() && rival.empty(); i++)
         if (d.fights[i].rival)
             rival = d.fights[i].name.de;   // ohne Spielstand: Platzhalter aus den Daten („Barry“, „Matisse“)
+    const bool altRival = live && (live->trainer.gender & 1) != 0;
     json fights = json::array(), badgeList = json::array();
     int doneCount = 0;
     for (size_t i = 0; i < d.fights.size(); i++)
     {
         const Fight& f = d.fights[i];
         doneCount += done[i];
+        const bool useAlt = f.rival && altRival;
         json fj = {
-            {"cls", f.cls}, {"kind", f.kind.de},
+            {"cls", f.cls}, {"kind", useAlt && !f.altKind.de.empty() ? f.altKind.de : f.kind.de},
             {"name", f.rival ? rival : f.name.de},
             {"place", f.place.de}, {"ace", f.ace},
             {"cap", f.cap >= 0 ? d.levelCaps[size_t(f.cap)].cap : 0}, {"badge", f.badge},
             {"done", bool(done[i])},
-            {"sprite", d.trainerImage(f)}, {"badgeImage", d.badgeImage(f.badge)},
+            {"sprite", d.trainerImage(f, useAlt)}, {"badgeImage", d.badgeImage(f.badge)},
         };
         if (f.partnerRival)
             fj["partner"] = rival;   // Mehrfachkampf an der Seite des Rivalen
+        else if (!f.partner.empty())
+            fj["partner"] = f.partner;
         fights.push_back(std::move(fj));
         if (f.badge >= 0 && f.badge < 8)
             badgeList.push_back({{"bit", f.badge}, {"earned", badges[size_t(f.badge)]}, {"image", d.badgeImage(f.badge)}});
